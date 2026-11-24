@@ -1,0 +1,446 @@
+import re
+
+from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Avg, Count, Q, Sum
+from django.utils import timezone
+from rest_framework import permissions, status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from .models import Appointment, Category, PriceRule, Review, Service, TimeSlot
+from .permissions import IsAdminOrReadOnly, IsApprovedLawyer, IsSlotOwnerOrAdmin
+from .serializers import (
+    AppointmentSerializer,
+    CategorySerializer,
+    PriceRuleSerializer,
+    ReviewSerializer,
+    ServiceSerializer,
+    TimeSlotSerializer,
+)
+from .utils import analyze_problem, update_lawyer_rating
+
+User = get_user_model()
+
+# Судебные услуги требуют фиксировать исход дела (win/loss).
+COURT_SERVICE_PATTERN = re.compile(r'суд|представительств', re.IGNORECASE)
+
+
+def is_court_service(service):
+    return bool(service and COURT_SERVICE_PATTERN.search(service.name or ''))
+
+
+class CategoryViewSet(viewsets.ModelViewSet):
+    """Категории права. Чтение публичное, изменение — только админ."""
+    queryset = Category.objects.all().order_by('name')
+    serializer_class = CategorySerializer
+    permission_classes = [IsAdminOrReadOnly]
+
+
+class ServiceViewSet(viewsets.ModelViewSet):
+    """Услуги. Чтение публичное, изменение — только админ."""
+    queryset = Service.objects.all().order_by('name')
+    serializer_class = ServiceSerializer
+    permission_classes = [IsAdminOrReadOnly]
+
+
+class PriceRuleViewSet(viewsets.ModelViewSet):
+    """Прайс: связка «категория — услуга — стоимость». Изменяет только админ."""
+    queryset = PriceRule.objects.select_related('category', 'service').all()
+    serializer_class = PriceRuleSerializer
+    permission_classes = [IsAdminOrReadOnly]
+
+
+class TimeSlotViewSet(viewsets.ModelViewSet):
+    """Свободные слоты юриста.
+
+    - GET публичный, можно фильтровать: ?lawyer=, ?service=, ?is_booked=,
+      ?upcoming=true, ?date=YYYY-MM-DD;
+    - создавать/удалять слот может только юрист с одобренным дипломом;
+    - занятый слот удалить нельзя.
+    """
+    serializer_class = TimeSlotSerializer
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [permissions.AllowAny()]
+        if self.action in ('create', 'update', 'partial_update', 'destroy'):
+            return [permissions.IsAuthenticated(), IsApprovedLawyer(), IsSlotOwnerOrAdmin()]
+        return [permissions.IsAuthenticated()]
+
+    def get_queryset(self):
+        qs = TimeSlot.objects.select_related('lawyer', 'service', 'lawyer__category').order_by('start_time')
+        params = self.request.query_params
+
+        lawyer_id = params.get('lawyer')
+        service_id = params.get('service')
+        is_booked = params.get('is_booked')
+        upcoming = params.get('upcoming')
+        date = params.get('date')
+
+        if lawyer_id:
+            qs = qs.filter(lawyer_id=lawyer_id)
+        if service_id:
+            qs = qs.filter(service_id=service_id)
+        if is_booked is not None:
+            qs = qs.filter(is_booked=is_booked.lower() == 'true')
+        if upcoming and upcoming.lower() == 'true':
+            qs = qs.filter(start_time__gte=timezone.now())
+        if date:
+            qs = qs.filter(start_time__date=date)
+        return qs
+
+    def perform_create(self, serializer):
+        serializer.save(lawyer=self.request.user)
+
+    def perform_update(self, serializer):
+        if serializer.instance.is_booked:
+            raise ValidationError({'detail': 'Занятый слот нельзя редактировать.'})
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        if instance.is_booked:
+            raise ValidationError({'detail': 'Нельзя удалить слот, на который уже записались.'})
+        instance.delete()
+
+
+class AppointmentViewSet(viewsets.ModelViewSet):
+    """Записи на консультацию — центральная сущность проекта.
+
+    Сценарий: клиент бронирует свободный слот → юрист подтверждает →
+    после консультации завершает (для судебных дел — с исходом) →
+    клиент оставляет отзыв.
+    """
+    serializer_class = AppointmentSerializer
+
+    def get_permissions(self):
+        if self.action in ('create', 'list', 'retrieve', 'cancel', 'review'):
+            return [permissions.IsAuthenticated()]
+        if self.action in ('update', 'partial_update', 'confirm', 'complete'):
+            return [permissions.IsAuthenticated(), IsApprovedLawyer()]
+        return [permissions.IsAdminUser()]
+
+    def get_queryset(self):
+        qs = Appointment.objects.select_related(
+            'client', 'lawyer', 'service', 'slot'
+        ).order_by('-created_at')
+        user = self.request.user
+
+        if user.is_staff or user.role == 'admin':
+            pass
+        elif user.is_lawyer:
+            qs = qs.filter(lawyer=user)
+        else:
+            qs = qs.filter(client=user)
+
+        status_filter = self.request.query_params.get('status')
+        if status_filter:
+            qs = qs.filter(status=status_filter)
+        return qs
+
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        if request.user.is_lawyer or request.user.role == 'admin':
+            return Response(
+                {'detail': 'Записываться на консультацию может только клиент.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        lawyer_id = request.data.get('lawyer')
+        service_id = request.data.get('service')
+        slot_id = request.data.get('slot')
+
+        try:
+            lawyer = User.objects.get(
+                id=lawyer_id, is_lawyer=True, diploma_status='approved'
+            )
+        except User.DoesNotExist:
+            raise ValidationError({'lawyer': 'Юрист не найден или ещё не подтверждён.'})
+
+        try:
+            service = Service.objects.get(id=service_id)
+        except Service.DoesNotExist:
+            raise ValidationError({'service': 'Услуга не существует.'})
+
+        # Блокируем строку слота, чтобы два клиента не заняли его одновременно
+        slot = TimeSlot.objects.select_for_update().filter(
+            id=slot_id, lawyer=lawyer, is_booked=False
+        ).first()
+        if not slot:
+            raise ValidationError({'slot': 'Слот уже занят или не существует.'})
+        if slot.service_id != service.id:
+            raise ValidationError({'slot': 'Слот относится к другой услуге.'})
+        if slot.start_time < timezone.now():
+            raise ValidationError({'slot': 'Нельзя записаться на прошедшее время.'})
+
+        price_rule = PriceRule.objects.filter(
+            category=lawyer.category, service=service
+        ).first()
+        if not price_rule:
+            raise ValidationError({
+                'detail': 'Для специализации юриста не настроена цена на эту услугу.'
+            })
+
+        slot.is_booked = True
+        slot.save(update_fields=['is_booked'])
+
+        base_success = lawyer.category.base_success_rate if lawyer.category else 0.5
+        predicted_success = round(min(max(base_success * lawyer.success_score, 0), 1), 4)
+
+        appointment = Appointment.objects.create(
+            client=request.user,
+            lawyer=lawyer,
+            service=service,
+            slot=slot,
+            estimated_price=price_rule.base_rate,
+            predicted_success=predicted_success,
+        )
+        return Response(
+            self.get_serializer(appointment).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+    def update(self, request, *args, **kwargs):
+        """PATCH статуса: юрист подтверждает или отменяет заявку."""
+        instance = self.get_object()
+        if request.user != instance.lawyer:
+            return Response(
+                {'detail': 'Только назначенный юрист может обработать заявку.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if instance.status != 'pending':
+            return Response(
+                {'detail': 'Заявка уже обработана.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        new_status = request.data.get('status')
+        if new_status not in ('confirmed', 'cancelled'):
+            return Response(
+                {'detail': 'Допустимы статусы confirmed или cancelled.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        instance.status = new_status
+        if new_status == 'confirmed':
+            instance.first_response_at = timezone.now()
+        else:
+            self._release_slot(instance)
+        instance.save()
+        return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['post'])
+    def confirm(self, request, pk=None):
+        """Юрист подтверждает заявку."""
+        instance = self.get_object()
+        if instance.lawyer_id != request.user.id:
+            return Response({'detail': 'Это не ваша заявка.'}, status=status.HTTP_403_FORBIDDEN)
+        if instance.status != 'pending':
+            return Response(
+                {'detail': 'Подтвердить можно только заявку в статусе «Ожидает».'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        instance.status = 'confirmed'
+        instance.first_response_at = timezone.now()
+        instance.save(update_fields=['status', 'first_response_at'])
+        return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['post'])
+    def cancel(self, request, pk=None):
+        """Отмена записи клиентом, юристом или администратором.
+
+        Слот снова становится свободным — на него может записаться другой клиент.
+        """
+        instance = self.get_object()
+        user = request.user
+        if not (user.is_staff or user.id in (instance.client_id, instance.lawyer_id)):
+            return Response({'detail': 'Нет доступа к этой записи.'}, status=status.HTTP_403_FORBIDDEN)
+        if instance.status not in ('pending', 'confirmed'):
+            return Response(
+                {'detail': 'Эту запись уже нельзя отменить.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if instance.slot.start_time < timezone.now():
+            return Response(
+                {'detail': 'Консультация уже началась — отмена недоступна.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        with transaction.atomic():
+            instance.status = 'cancelled'
+            self._release_slot(instance)
+            instance.save(update_fields=['status'])
+        return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['post'])
+    def complete(self, request, pk=None):
+        """Юрист завершает консультацию.
+
+        Для консультаций исход не нужен. Для судебных услуг исход
+        win/loss обязателен — он влияет на рейтинг компетентности.
+        """
+        instance = self.get_object()
+        if instance.lawyer_id != request.user.id:
+            return Response({'detail': 'Только юрист может завершить запись.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        if instance.status != 'confirmed':
+            return Response({'detail': 'Завершить можно только подтверждённую запись.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        outcome = request.data.get('outcome')
+        if outcome in ('', None):
+            outcome = None
+        if outcome is not None and outcome not in ('win', 'loss'):
+            return Response({'outcome': 'Исход должен быть win или loss.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if is_court_service(instance.service) and outcome is None:
+            return Response({'outcome': 'Для судебного дела укажите исход: win или loss.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        instance.status = 'completed'
+        if outcome:
+            instance.outcome = outcome
+        instance.save(update_fields=['status', 'outcome'] if outcome else ['status'])
+        update_lawyer_rating(instance.lawyer)
+        return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['post'])
+    def review(self, request, pk=None):
+        """Клиент оценивает завершённую консультацию: 1–5 звёзд."""
+        instance = self.get_object()
+        if instance.client_id != request.user.id:
+            return Response({'detail': 'Оценить может только клиент этой записи.'},
+                            status=status.HTTP_403_FORBIDDEN)
+        if instance.status != 'completed':
+            return Response({'detail': 'Оценку можно оставить только после завершения.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if hasattr(instance, 'review'):
+            return Response({'detail': 'Отзыв уже оставлен.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        serializer = ReviewSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(
+            appointment=instance,
+            client=request.user,
+            lawyer=instance.lawyer,
+        )
+        instance.outcome_confirmed_by_client = True
+        instance.save(update_fields=['outcome_confirmed_by_client'])
+        update_lawyer_rating(instance.lawyer)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @staticmethod
+    def _release_slot(appointment):
+        if appointment.slot_id and appointment.slot.is_booked:
+            appointment.slot.is_booked = False
+            appointment.slot.save(update_fields=['is_booked'])
+
+
+class LawyersListView(APIView):
+    """Публичный каталог юристов, отсортированный по рейтингу."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        queryset = User.objects.filter(
+            is_lawyer=True, diploma_status='approved'
+        ).select_related('category').annotate(
+            cases=Count(
+                'lawyer_appointments',
+                filter=Q(
+                    lawyer_appointments__status='completed',
+                    lawyer_appointments__outcome__isnull=False,
+                ),
+                distinct=True,
+            ),
+            reviews_count=Count('reviews_received', distinct=True),
+            avg_rating=Avg('reviews_received__rating'),
+        )
+
+        category_id = request.query_params.get('category')
+        if category_id:
+            queryset = queryset.filter(category_id=category_id)
+
+        queryset = queryset.order_by('-success_score', '-cases')
+
+        data = []
+        for lawyer in queryset:
+            wins = lawyer.lawyer_appointments.filter(
+                status='completed', outcome='win'
+            ).count()
+            data.append({
+                'id': lawyer.id,
+                'username': lawyer.username,
+                'full_name': lawyer.get_full_name() or lawyer.username,
+                'category': (
+                    {'id': lawyer.category.id, 'name': lawyer.category.name}
+                    if lawyer.category else None
+                ),
+                'is_new': lawyer.cases < 3,
+                'rating': round(lawyer.success_score * 100) if lawyer.cases >= 3 else None,
+                'success_score': round(lawyer.success_score, 4),
+                'success_rate': round(wins / lawyer.cases * 100) if lawyer.cases else None,
+                'cases_count': lawyer.cases,
+                'avg_rating': round(lawyer.avg_rating, 1) if lawyer.avg_rating else None,
+                'reviews_count': lawyer.reviews_count,
+            })
+        return Response(data)
+
+
+class AnalyzeProblemView(APIView):
+    """Бесплатный разбор проблемы: категория права + чек-лист документов."""
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        text = (request.data.get('text') or '').strip()
+        if len(text) < 10:
+            return Response(
+                {'detail': 'Опишите проблему подробнее (минимум 10 символов).'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        categories = list(Category.objects.values(
+            'id', 'name', 'keywords', 'base_success_rate', 'required_docs'
+        ))
+        result = analyze_problem(text, categories)
+
+        if not result.get('category'):
+            result['category'] = {'id': None, 'name': 'Не определена', 'required_docs': []}
+            result.setdefault('confidence', 0)
+            result.setdefault('success_rate', 50)
+            result.setdefault(
+                'message',
+                'Не удалось определить категорию. Опишите ситуацию подробнее '
+                'или выберите специалиста вручную.',
+            )
+        return Response(result)
+
+
+class AdminStatsView(APIView):
+    """Короткий dashboard для администратора (бонус к MVP)."""
+    permission_classes = [permissions.IsAdminUser]
+
+    def get(self, request):
+        appointments = Appointment.objects.all()
+        by_status = {
+            row['status']: row['total']
+            for row in appointments.values('status').annotate(total=Count('id'))
+        }
+        completed = appointments.filter(status='completed')
+        return Response({
+            'users_total': User.objects.count(),
+            'clients_total': User.objects.filter(role='client').count(),
+            'lawyers_total': User.objects.filter(is_lawyer=True).count(),
+            'pending_diplomas': User.objects.filter(
+                is_lawyer=True, diploma_status='pending'
+            ).count(),
+            'appointments_total': appointments.count(),
+            'appointments_by_status': by_status,
+            'completed_total': completed.count(),
+            'estimated_revenue': completed.aggregate(s=Sum('estimated_price'))['s'] or 0,
+            'avg_review': round(
+                Review.objects.aggregate(a=Avg('rating'))['a'] or 0, 2
+            ),
+        })
