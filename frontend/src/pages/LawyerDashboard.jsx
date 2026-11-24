@@ -1,0 +1,362 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../Api';
+
+const STATUSES = {
+    pending: { text: 'Ожидает подтверждения', className: 'status-pending' },
+    confirmed: { text: 'Подтверждено', className: 'status-confirmed' },
+    completed: { text: 'Завершено', className: 'status-completed' },
+    cancelled: { text: 'Отменено', className: 'status-cancelled' },
+};
+
+const OUTCOMES = { win: 'Выиграно', loss: 'Проиграно' };
+
+const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', {
+    day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+}) : '—');
+
+export default function LawyerDashboard() {
+    const [profile, setProfile] = useState(null);
+    const [appointments, setAppointments] = useState([]);
+    const [slots, setSlots] = useState([]);
+    const [services, setServices] = useState([]);
+    const [form, setForm] = useState({ date: '', start_time: '', service: '' });
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState('');
+    const [loading, setLoading] = useState(true);
+    const [busyId, setBusyId] = useState(null);
+    const [creating, setCreating] = useState(false);
+
+    const loadData = useCallback(async () => {
+        const me = await api.getProfile();
+        setProfile(me);
+        const [apps, slotList] = await Promise.all([
+            api.getMyAppointments(),
+            api.getMySlots(me.id),
+        ]);
+        setAppointments(apps);
+        setSlots(slotList);
+    }, []);
+
+    useEffect(() => {
+        (async () => {
+            try {
+                await loadData();
+                const data = await api.getServices();
+                setServices(data);
+            } catch (err) {
+                setError(err.message || 'Не удалось загрузить данные');
+            } finally {
+                setLoading(false);
+            }
+        })();
+    }, [loadData]);
+
+    const approved = profile?.diploma_status === 'approved';
+    const today = new Date().toISOString().slice(0, 10);
+
+    const selectedService = useMemo(
+        () => services.find((service) => String(service.id) === String(form.service)),
+        [services, form.service],
+    );
+
+    const runAction = async (id, action) => {
+        setBusyId(id);
+        setError('');
+        setNotice('');
+        try {
+            await action();
+            await loadData();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleConfirm = (id) => runAction(id, async () => {
+        await api.confirmAppointment(id);
+        setNotice('Заявка подтверждена.');
+    });
+
+    const handleCancel = (id) => {
+        if (!window.confirm('Отменить заявку? Слот снова станет свободным.')) return;
+        runAction(id, async () => {
+            await api.cancelAppointment(id);
+            setNotice('Заявка отменена.');
+        });
+    };
+
+    const handleComplete = (id, outcome = null) => runAction(id, async () => {
+        await api.completeAppointment(id, outcome);
+        setNotice('Консультация завершена. Клиент может оставить отзыв.');
+    });
+
+    const handleDeleteSlot = (slot) => {
+        if (!window.confirm('Удалить свободный слот?')) return;
+        runAction(slot.id, async () => {
+            await api.deleteSlot(slot.id);
+            setNotice('Слот удалён.');
+        });
+    };
+
+    const handleCreateSlot = async (e) => {
+        e.preventDefault();
+        setError('');
+        setNotice('');
+
+        if (!form.date || !form.start_time || !form.service || !selectedService) {
+            setError('Выберите услугу, дату и время начала.');
+            return;
+        }
+
+        const start = new Date(`${form.date}T${form.start_time}:00`);
+        if (Number.isNaN(start.getTime()) || start < new Date()) {
+            setError('Нельзя создать слот на прошедшее время.');
+            return;
+        }
+        const end = new Date(start.getTime() + selectedService.duration_minutes * 60000);
+
+        setCreating(true);
+        try {
+            await api.createSlot({
+                service: Number(form.service),
+                start_time: start.toISOString(),
+                end_time: end.toISOString(),
+            });
+            setForm({ date: '', start_time: '', service: '' });
+            setNotice('Слот создан — клиенты увидят его на главной.');
+            await loadData();
+        } catch (err) {
+            setError(`Ошибка создания слота: ${err.message}`);
+        } finally {
+            setCreating(false);
+        }
+    };
+
+    const counts = appointments.reduce((acc, item) => {
+        acc[item.status] = (acc[item.status] || 0) + 1;
+        return acc;
+    }, {});
+
+    if (loading) {
+        return <div className="page-shell"><div className="container"><p>Загружаем кабинет…</p></div></div>;
+    }
+
+    return (
+        <div className="page-shell">
+            <div className="container">
+                <div className="page-head">
+                    <div>
+                        <h1>Кабинет юриста</h1>
+                        <p className="muted">Добро пожаловать, {profile?.full_name || profile?.username}!</p>
+                    </div>
+                    <Link to="/" className="btn btn-ghost">На главную</Link>
+                </div>
+
+                <div className={`panel diploma-banner ${approved ? 'diploma-approved' : 'diploma-pending'}`}>
+                    <div>
+                        <strong>
+                            {approved
+                                ? 'Диплом подтверждён — вы можете принимать клиентов'
+                                : 'Диплом на проверке администратором'}
+                        </strong>
+                        <p className="muted">
+                            {approved
+                                ? 'Публикуйте слоты, подтверждайте заявки и завершайте консультации.'
+                                : 'Пока диплом не одобрен, создание слотов и работа с заявками недоступны.'}
+                        </p>
+                    </div>
+                    <span className={`status-badge ${approved ? 'status-confirmed' : 'status-pending'}`}>
+                        {approved ? 'Одобрен' : profile?.diploma_status === 'rejected' ? 'Отклонён' : 'Проверяется'}
+                    </span>
+                </div>
+
+                {notice && <p className="alert alert-success">{notice}</p>}
+                {error && <p className="alert alert-error">{error}</p>}
+
+                <div className="stat-grid">
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.pending || 0}</span>
+                        <span className="stat-label">Новые заявки</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.confirmed || 0}</span>
+                        <span className="stat-label">Подтверждено</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.completed || 0}</span>
+                        <span className="stat-label">Завершено</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">
+                            {profile?.success_score != null ? `${Math.round(profile.success_score * 100)}%` : '—'}
+                        </span>
+                        <span className="stat-label">Индекс успеха</span>
+                    </div>
+                </div>
+
+                <section className="panel">
+                    <h2 className="section-title">Входящие заявки</h2>
+                    {appointments.length === 0 ? (
+                        <p className="muted">
+                            Заявок пока нет. Опубликуйте слоты — клиенты смогут записаться.
+                        </p>
+                    ) : (
+                        <div className="table-wrap">
+                            <table className="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Клиент</th>
+                                        <th>Услуга</th>
+                                        <th>Время</th>
+                                        <th>Цена</th>
+                                        <th>Статус</th>
+                                        <th>Действия</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {appointments.map((item) => {
+                                        const status = STATUSES[item.status] || { text: item.status, className: '' };
+                                        return (
+                                            <tr key={item.id}>
+                                                <td>{item.client_username}</td>
+                                                <td>{item.service_name}</td>
+                                                <td>{fmtDateTime(item.slot_start_time)}</td>
+                                                <td>{item.estimated_price != null ? `${item.estimated_price} ₽` : '—'}</td>
+                                                <td>
+                                                    <span className={`status-badge ${status.className}`}>
+                                                        {status.text}
+                                                    </span>
+                                                </td>
+                                                <td>
+                                                    <div className="actions-row">
+                                                        {item.status === 'pending' && approved && (
+                                                            <>
+                                                                <button className="btn btn-success btn-sm"
+                                                                    onClick={() => handleConfirm(item.id)}
+                                                                    disabled={busyId === item.id}>
+                                                                    Подтвердить
+                                                                </button>
+                                                                <button className="btn btn-danger btn-sm"
+                                                                    onClick={() => handleCancel(item.id)}
+                                                                    disabled={busyId === item.id}>
+                                                                    Отменить
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        {item.status === 'confirmed' && approved && (
+                                                            item.is_court_case ? (
+                                                                <>
+                                                                    <button className="btn btn-success btn-sm"
+                                                                        onClick={() => handleComplete(item.id, 'win')}
+                                                                        disabled={busyId === item.id}>
+                                                                        Выиграно
+                                                                    </button>
+                                                                    <button className="btn btn-danger btn-sm"
+                                                                        onClick={() => handleComplete(item.id, 'loss')}
+                                                                        disabled={busyId === item.id}>
+                                                                        Проиграно
+                                                                    </button>
+                                                                </>
+                                                            ) : (
+                                                                <button className="btn btn-primary btn-sm"
+                                                                    onClick={() => handleComplete(item.id)}
+                                                                    disabled={busyId === item.id}>
+                                                                    Завершить
+                                                                </button>
+                                                            )
+                                                        )}
+                                                        {item.status === 'completed' && (
+                                                            <span className="muted">
+                                                                {item.outcome ? (OUTCOMES[item.outcome] || item.outcome) : 'Без исхода'}
+                                                                {item.review ? ` · ★ ${item.review.rating}` : ''}
+                                                            </span>
+                                                        )}
+                                                        {!approved && ['pending', 'confirmed'].includes(item.status) && (
+                                                            <span className="muted">Нужно одобрение диплома</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+
+                <section className="panel">
+                    <div className="panel-head">
+                        <h2 className="section-title">Мои слоты ({slots.length})</h2>
+                    </div>
+
+                    {slots.length === 0 ? (
+                        <p className="muted">Слотов пока нет.</p>
+                    ) : (
+                        <ul className="slot-list">
+                            {slots.map((slot) => (
+                                <li key={slot.id}>
+                                    <div>
+                                        <strong>{fmtDateTime(slot.start_time)}</strong>
+                                        <span className="muted"> · {slot.service_name}</span>
+                                        {slot.price != null && <span className="muted"> · {slot.price} ₽</span>}
+                                    </div>
+                                    <div className="actions-row">
+                                        <span className={`status-badge ${slot.is_booked ? 'status-confirmed' : 'status-pending'}`}>
+                                            {slot.is_booked ? 'Занят' : 'Свободен'}
+                                        </span>
+                                        {!slot.is_booked && approved && (
+                                            <button className="btn btn-danger btn-sm"
+                                                onClick={() => handleDeleteSlot(slot)}
+                                                disabled={busyId === slot.id}>
+                                                Удалить
+                                            </button>
+                                        )}
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+
+                    <h3 className="section-title" style={{ marginTop: 28 }}>Создать слот</h3>
+                    {!approved && (
+                        <p className="alert alert-error">
+                            Создание слотов станет доступно после одобрения диплома администратором.
+                        </p>
+                    )}
+                    <form className="form-grid" onSubmit={handleCreateSlot}>
+                        <select className="input" value={form.service} disabled={!approved}
+                            onChange={(e) => setForm({ ...form, service: e.target.value })} required>
+                            <option value="">Услуга…</option>
+                            {services.map((service) => (
+                                <option key={service.id} value={service.id}>
+                                    {service.name} · {service.duration_minutes} мин
+                                </option>
+                            ))}
+                        </select>
+                        <input className="input" type="date" value={form.date} min={today}
+                            disabled={!approved}
+                            onChange={(e) => setForm({ ...form, date: e.target.value })} required />
+                        <input className="input" type="time" value={form.start_time}
+                            disabled={!approved}
+                            onChange={(e) => setForm({ ...form, start_time: e.target.value })} required />
+                        <button type="submit" className="btn btn-primary" disabled={!approved || creating}>
+                            {creating ? 'Создаём…' : 'Создать слот'}
+                        </button>
+                    </form>
+                    {selectedService && form.start_time && (
+                        <p className="muted" style={{ marginTop: 10 }}>
+                            Слот: {form.start_time} – {
+                                new Date(new Date(`${form.date}T${form.start_time}:00`).getTime()
+                                    + selectedService.duration_minutes * 60000)
+                                    .toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+                            } ({selectedService.duration_minutes} мин)
+                        </p>
+                    )}
+                </section>
+            </div>
+        </div>
+    );
+}

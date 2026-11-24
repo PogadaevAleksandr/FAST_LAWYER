@@ -1,0 +1,530 @@
+/* ============================================
+   БЫСТРЫЙ ЮРИСТ — единые стили проекта
+   Цвет: #1565c0 (единый тёмно-голубой)
+   ============================================ */
+
+:root {
+  --blue: #1565c0;
+  --blue-dark: #0d47a1;
+  --page-bg: #eaf0f6;
+  --text: #1a202c;
+  --muted: #4a5568;
+  --border: #e2e8f0;
+  --error: #e53e3e;
+
+  /* Алиасы для старых компонентов (LoginPage, ProblemScanner и др.) */
+  --accent: var(--blue);
+  --accent-dark: var(--blue-dark);
+  --text-secondary: var(--muted);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: var(--page-bg);
+  color: var(--text);
+}
+
+/* --- ШАПКА --- */
+.header {
+  background: #fff;
+  padding: 14px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--blue);
+  text-decoration: none;
+}
+
+.nav { display: flex; gap: 36px; }
+
+.nav a {
+  color: #333;
+  text-decoration: none;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+.nav a.active {
+  color: var(--blue);
+  border-bottom: 2px solid var(--blue);
+}
+
+/* --- КНОПКИ --- */
+.btn {
+  border: none;
+  border-radius: 8px;
+  padding: 11px 22px;
+  font-weight: 600;
+  font-size: 15px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.btn-blue,
+.btn-primary { background: var(--blue); color: #fff; }
+
+.btn-blue:hover,
+.btn-primary:hover { background: var(--blue-dark); }
+
+.btn-primary:disabled,
+.btn-blue:disabled { background: #a0c0f0; cursor: not-allowed; }
+
+.btn-white { background: #fff; color: var(--blue); }
+.btn-white:hover { background: #eef4fd; }
+
+/* --- ОБЩЕЕ --- */
+.container { max-width: 1160px; margin: 0 auto; padding: 0 24px; }
+main.content { padding: 32px 0 24px; }
+
+/* --- HERO --- */
+.hero {
+  background: var(--blue);
+  border-radius: 20px;
+  padding: 56px 32px;
+  color: #fff;
+  text-align: center;
+}
+
+.hero h1 { margin: 0 0 12px; font-size: 40px; }
+.hero .sub { margin: 0 0 32px; font-size: 17px; }
+
+.hero textarea {
+  display: block;
+  width: 100%;
+  max-width: 760px;
+  min-height: 130px;
+  margin: 0 auto 18px;
+  border: none;
+  border-radius: 12px;
+  padding: 16px;
+  font-size: 16px;
+  font-family: inherit;
+  color: #2d3748;
+  resize: vertical;
+}
+
+.hero textarea:focus { outline: 3px solid rgba(255, 255, 255, 0.55); }
+
+.category-hint { margin: 12px 0 18px; color: #d8e6ff; font-size: 15px; }
+
+.hero .btn-white {
+  width: 100%;
+  max-width: 760px;
+  padding: 15px;
+  font-size: 17px;
+  border-radius: 10px;
+}
+
+/* --- КАРТОЧКИ РОЛЕЙ --- */
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  margin-top: 40px;
+}
+
+.card {
+  background: #fff;
+  border-radius: 14px;
+  padding: 32px;
+  text-align: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.card .icon { color: var(--blue); }
+
+.card h2 { margin: 14px 0 8px; }
+
+.card p {
+  color: var(--muted);
+  margin: 0 0 20px;
+  min-height: 48px; /* текст не наезжает на кнопку */
+}
+
+.card .btn { width: 100%; padding: 13px; }
+
+/* --- КАК ЭТО РАБОТАЕТ --- */
+.howto { text-align: center; margin-top: 56px; }
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin-top: 28px;
+}
+
+.step {
+  background: #fff;
+  border-radius: 14px;
+  padding: 28px 24px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.step-num {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--blue);
+  color: #fff;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 16px;
+}
+
+.step h3 { margin: 0 0 8px; }
+.step p { color: var(--muted); margin: 0; }
+
+/* --- ПОДВАЛ --- */
+.footer {
+  background: var(--blue);
+  color: #fff;
+  margin-top: 64px;
+  padding: 44px 0 24px;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 2fr 1.6fr 1fr 1fr;
+  gap: 24px;
+}
+
+.footer h4 { margin: 0 0 10px; font-size: 17px; }
+.footer a { color: #e3eeff; text-decoration: none; display: block; margin-top: 6px; }
+.footer a:hover { color: #fff; }
+.footer .brand-sub { color: #cfe0ff; font-size: 14px; }
+.copyright { margin-top: 44px; font-size: 14px; color: #cfe0ff; }
+
+/* --- ФОРМЫ (вход, регистрации) --- */
+.auth-card {
+  max-width: 420px;
+  margin: 40px auto;
+  background: #fff;
+  border-radius: 14px;
+  padding: 32px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.auth-card h1,
+.auth-card h2 { margin: 0 0 20px; text-align: center; }
+
+.auth-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-card a { color: var(--accent); }
+
+/* Универсальное поле ввода */
+.input {
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 15px;
+  font-family: inherit;
+  width: 100%;
+}
+
+.input:focus { outline: none; border-color: var(--accent); }
+
+.error { color: var(--error); font-weight: 600; margin: 0; }
+.file-label { font-size: 13px; color: var(--muted); }
+
+/* --- ЗАЯВКИ В КАБИНЕТАХ --- */
+.case-card { text-align: left; margin-bottom: 16px; padding: 20px; }
+.case-card strong { display: block; margin-bottom: 8px; }
+.case-card div { margin-bottom: 6px; color: var(--text-secondary); }
+
+.badge {
+  display: inline-block;
+  background: #e3f0fc;
+  color: var(--accent);
+  border-radius: 20px;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* --- СПИСОК ЮРИСТОВ --- */
+.lawyer-item {
+  background: #fff;
+  border-radius: 12px;
+  border-left: 4px solid var(--blue);
+  padding: 16px;
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.lawyer-item .meta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.verified-tag { color: #2e7d32; font-weight: 600; margin-left: 8px; }
+
+/* --- СЕТКА ЮРИСТОВ --- */
+.lawyers-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.lawyers-grid .lawyer-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+/* --- СЛОТЫ --- */
+.slot-item {
+  background: #fff;
+  border-radius: 10px;
+  padding: 12px 16px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+}
+
+.slot-item .time { font-weight: 600; }
+.slot-item .btn { padding: 8px 18px; }
+
+/* --- БЛОК РЕЗУЛЬТАТА АНАЛИЗА --- */
+.result {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 32px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  margin: 24px 0 32px; /* 24px сверху — воздух между hero и решением */
+  text-align: left;
+}
+
+.result h2 { color: var(--accent); margin-top: 0; margin-bottom: 16px; }
+
+.success-rate {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: #2e7d32;
+  margin-bottom: 20px;
+}
+
+.result ul { list-style: none; padding: 0; margin: 16px 0 0 0; }
+
+.result li {
+  position: relative;
+  padding: 8px 0 8px 28px;
+  border-bottom: 1px dashed var(--border);
+  color: var(--muted);
+}
+
+.result li:last-child { border-bottom: none; }
+
+/* --- АДАПТИВ --- */
+@media (max-width: 800px) {
+  .header { padding: 14px 16px; flex-wrap: wrap; gap: 12px; }
+  .nav { gap: 16px; }
+  .hero h1 { font-size: 28px; }
+  .hero textarea { min-height: 100px; }
+  .cards, .steps { grid-template-columns: 1fr; }
+  .footer-grid { grid-template-columns: 1fr 1fr; }
+}
+
+/* ============================================
+   ДОПОЛНЕНИЯ MVP: кабинеты, роли, статусы
+   ============================================ */
+
+a.btn { display: inline-block; text-decoration: none; text-align: center; }
+
+.nav-user { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.nav-username { font-weight: 700; color: var(--text); max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-badge {
+  background: #e3f0fc; color: var(--blue); border-radius: 999px;
+  padding: 4px 10px; font-size: 12px; font-weight: 700; text-transform: uppercase;
+}
+
+.btn-ghost { background: transparent; color: var(--blue); border: 1px solid #b9d3ef; }
+.btn-ghost:hover { background: #eef4fd; }
+.btn-success { background: #16a34a; color: #fff; }
+.btn-success:hover { background: #15803d; }
+.btn-danger { background: #dc2626; color: #fff; }
+.btn-danger:hover { background: #b91c1c; }
+.btn-sm { padding: 7px 12px; font-size: 13px; border-radius: 7px; }
+
+.page-shell { padding: 32px 0 24px; }
+.page-head {
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 16px; flex-wrap: wrap; margin-bottom: 22px;
+}
+.page-head h1 { margin: 0 0 6px; color: var(--blue-dark); font-size: 30px; }
+.section-title { color: var(--blue-dark); margin: 0 0 14px; }
+.muted { color: var(--muted); }
+.stars { color: #b8860b; letter-spacing: 2px; font-size: 16px; }
+
+.panel {
+  background: #fff; border: 1px solid var(--border); border-radius: 14px;
+  padding: 22px; margin-bottom: 18px; box-shadow: 0 2px 10px rgba(0,0,0,.04);
+}
+.panel-head {
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 12px; flex-wrap: wrap; margin-bottom: 10px;
+}
+.panel-head .section-title { margin: 0; }
+
+.alert { border-radius: 10px; padding: 12px 14px; font-weight: 600; margin: 0 0 16px; }
+.alert-success { background: #dcfce7; color: #166534; }
+.alert-error { background: #fee2e2; color: #991b1b; }
+.hero-error { color: #ffd7d7; font-weight: 700; }
+.link-button {
+  background: none; border: none; color: #fff; text-decoration: underline;
+  cursor: pointer; font-size: 15px; padding: 0; font-family: inherit;
+}
+
+.auth-card-wide { max-width: 520px; }
+.auth-subtitle { text-align: center; color: var(--muted); font-size: 14px; margin: -8px 0 18px; }
+.auth-links { text-align: center; margin: 14px 0 0; font-size: 14px; color: var(--muted); }
+
+.amount-box {
+  max-width: 760px; margin: 16px auto 0; background: rgba(255,255,255,.15);
+  border-radius: 12px; padding: 16px; text-align: left; color: #fff;
+}
+.amount-box p { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+.amount-row { display: flex; gap: 10px; flex-wrap: wrap; }
+.amount-row input {
+  width: 200px; padding: 12px; border-radius: 8px; border: none; font-size: 15px;
+}
+.result-note { margin-top: 24px; color: var(--muted); font-size: 14px; }
+
+.stat-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px; margin-bottom: 24px;
+}
+.stat-card {
+  background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px; display: flex; flex-direction: column; gap: 4px;
+}
+.stat-value { font-size: 26px; font-weight: 800; color: var(--blue); line-height: 1.1; }
+.stat-label { font-size: 13px; color: var(--muted); }
+
+.status-badge {
+  display: inline-block; padding: 4px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.status-pending { background: #fef3c7; color: #92400e; }
+.status-confirmed { background: #dcfce7; color: #166534; }
+.status-completed { background: #dbeafe; color: #1e40af; }
+.status-cancelled { background: #fee2e2; color: #991b1b; }
+
+.case-card { text-align: left; }
+.case-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.case-head h3 { margin: 0 0 4px; color: var(--blue-dark); }
+.case-head p { margin: 0; }
+.case-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px; padding: 12px 0; border-top: 1px dashed var(--border);
+  border-bottom: 1px dashed var(--border); margin-bottom: 12px;
+}
+.case-grid > div { display: flex; flex-direction: column; gap: 3px; }
+.case-grid strong { color: var(--text); }
+.actions-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.review-box {
+  background: #f8fafc; border-radius: 10px; padding: 12px;
+  display: flex; flex-direction: column; gap: 4px; margin-top: 10px;
+}
+.review-form { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 14px; }
+.review-form h4 { margin: 0 0 8px; }
+.review-form textarea { margin: 8px 0; resize: vertical; }
+.star-picker { display: flex; gap: 4px; }
+.star-button {
+  background: none; border: none; font-size: 28px; line-height: 1;
+  cursor: pointer; color: #cbd5e1; padding: 0 2px;
+}
+.star-button.active { color: #f59e0b; }
+
+.slot-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px;
+}
+.slot-card {
+  background: #fff; border: 2px solid var(--border); border-radius: 12px;
+  padding: 14px; text-align: left; cursor: pointer; display: flex;
+  flex-direction: column; gap: 4px; font-family: inherit; font-size: 14px;
+  transition: border-color .15s, box-shadow .15s;
+}
+.slot-card:hover { border-color: #93c5fd; box-shadow: 0 4px 14px rgba(21,101,192,.12); }
+.slot-card-selected { border-color: var(--blue); background: #eff6ff; }
+.slot-date { font-weight: 800; color: var(--blue-dark); }
+.slot-service { color: var(--text); }
+.slot-price { color: var(--muted); font-size: 13px; }
+.slot-action { margin-top: 6px; color: var(--blue); font-weight: 700; font-size: 13px; }
+
+.booking-summary {
+  max-width: 760px; margin: 24px auto 0; background: #fff; border: 1px solid var(--border);
+  border-radius: 14px; padding: 18px 22px; display: flex; justify-content: space-between;
+  align-items: center; gap: 16px; flex-wrap: wrap; box-shadow: 0 4px 16px rgba(0,0,0,.06);
+}
+.booking-summary strong { color: var(--blue-dark); font-size: 17px; }
+
+.lawyer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.lawyer-head .badge { margin: 0; }
+.lawyer-item .meta { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+.lawyer-rating { font-size: 13px; color: var(--muted); margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.lawyer-score { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+.lawyer-item .btn { width: 100%; }
+
+.table-wrap { overflow-x: auto; }
+.data-table { width: 100%; border-collapse: collapse; min-width: 720px; }
+.data-table th { text-align: left; padding: 10px; background: #f8fafc; font-size: 13px; }
+.data-table td { padding: 10px; border-top: 1px solid var(--border); vertical-align: middle; }
+
+.diploma-banner { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.diploma-banner p { margin: 4px 0 0; }
+.diploma-approved { border-left: 5px solid #16a34a; }
+.diploma-pending { border-left: 5px solid #f59e0b; }
+
+.slot-list { list-style: none; padding: 0; margin: 0; }
+.slot-list li {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+.slot-list li:last-child { border-bottom: none; }
+
+.form-grid { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.form-grid .input { width: auto; min-width: 160px; flex: 1; }
+.input-compact { width: 190px; }
+
+.moderation-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 14px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+.moderation-row:last-child { border-bottom: none; }
+.moderation-row a { color: var(--blue); }
+
+@media (max-width: 800px) {
+  .nav-user { width: 100%; justify-content: flex-start; }
+  .nav-username { max-width: 110px; }
+  .page-head h1 { font-size: 24px; }
+  .stat-value { font-size: 22px; }
+  .panel { padding: 16px; }
+  .form-grid .input { min-width: 100%; }
+}

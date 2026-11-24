@@ -1,0 +1,201 @@
+const API_URL = import.meta.env.VITE_API_URL || '/api';
+
+const ACCESS_KEY = 'access_token';
+const REFRESH_KEY = 'refresh_token';
+
+export class ApiError extends Error {
+    constructor(message, data = null, status = 0) {
+        super(message);
+        this.name = 'ApiError';
+        this.data = data;
+        this.status = status;
+    }
+}
+
+const readError = (data) => {
+    if (!data) return 'Произошла ошибка. Попробуйте ещё раз.';
+    if (typeof data === 'string') return data;
+    if (data.detail) return data.detail;
+    if (Array.isArray(data)) return data.join(' ');
+    if (typeof data === 'object') {
+        const parts = Object.entries(data).map(([field, value]) => {
+            const text = Array.isArray(value) ? value.join(', ') : String(value);
+            return `${field}: ${text}`;
+        });
+        return parts.join(' · ');
+    }
+    return 'Произошла ошибка. Попробуйте ещё раз.';
+};
+
+const authHeaders = () => {
+    const token = localStorage.getItem(ACCESS_KEY);
+    return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
+const refreshAccessToken = async () => {
+    const refresh = localStorage.getItem(REFRESH_KEY);
+    if (!refresh) return false;
+    const response = await fetch(`${API_URL}/auth/token/refresh/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refresh }),
+    });
+    if (!response.ok) return false;
+    const data = await response.json();
+    localStorage.setItem(ACCESS_KEY, data.access);
+    return true;
+};
+
+const handleResponse = async (response) => {
+    if (response.status === 204) return null;
+
+    const text = await response.text();
+    let data = null;
+    if (text) {
+        try { data = JSON.parse(text); } catch { data = text; }
+    }
+
+    if (!response.ok) {
+        throw new ApiError(readError(data), data, response.status);
+    }
+    return data;
+};
+
+/**
+ * Единая точка запросов к API.
+ * При 401 один раз пробуем обновить access-токен и повторяем запрос.
+ */
+const request = async (path, { method = 'GET', body, auth = true, retry = true } = {}) => {
+    const headers = {};
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+    if (!isFormData && body !== undefined) headers['Content-Type'] = 'application/json';
+    if (auth) Object.assign(headers, authHeaders());
+
+    const response = await fetch(`${API_URL}${path}`, {
+        method,
+        headers,
+        body: body === undefined ? undefined : (isFormData ? body : JSON.stringify(body)),
+    });
+
+    if (response.status === 401 && auth && retry) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed) {
+            return request(path, { method, body, auth, retry: false });
+        }
+        localStorage.removeItem(ACCESS_KEY);
+        localStorage.removeItem(REFRESH_KEY);
+    }
+
+    return handleResponse(response);
+};
+
+// DRF пагинирует списки: { count, next, previous, results }
+const listed = (data) => (data && data.results !== undefined ? data.results : (data || []));
+
+export const api = {
+    // --- Авторизация ---
+    signup: (data) => request('/auth/users/', { method: 'POST', body: data, auth: false }),
+
+    login: (data) => request('/auth/token/', { method: 'POST', body: data, auth: false }),
+
+    registerLawyer: (formData) =>
+        request('/auth/register-lawyer/', { method: 'POST', body: formData, auth: false }),
+
+    getProfile: () => request('/auth/me/'),
+
+    updateProfile: (formData) =>
+        request('/auth/me/', { method: 'PATCH', body: formData }),
+
+    uploadDiploma: (file) => {
+        const formData = new FormData();
+        formData.append('diploma_file', file);
+        return request('/auth/me/', { method: 'PATCH', body: formData });
+    },
+
+    // --- Справочники ---
+    getCategories: () => request('/categories/', { auth: false }).then(listed),
+
+    getServices: () => request('/services/', { auth: false }).then(listed),
+
+    analyzeProblem: (text) =>
+        request('/analyze/', { method: 'POST', body: { text }, auth: false }),
+
+    // --- Каталог юристов ---
+    getLawyersByCategory: (categoryId) =>
+        request(categoryId ? `/lawyers/?category=${categoryId}` : '/lawyers/', { auth: false })
+            .then(listed),
+
+    // --- Слоты ---
+    getSlots: (lawyerId, { serviceId, upcoming = true } = {}) => {
+        const params = new URLSearchParams({ lawyer: lawyerId, is_booked: 'false' });
+        if (serviceId) params.set('service', serviceId);
+        if (upcoming) params.set('upcoming', 'true');
+        return request(`/time-slots/?${params.toString()}`, { auth: false }).then(listed);
+    },
+
+    getMySlots: (lawyerId) =>
+        request(`/time-slots/?lawyer=${lawyerId}`).then(listed),
+
+    createSlot: (data) => request('/time-slots/', { method: 'POST', body: data }),
+
+    deleteSlot: (id) => request(`/time-slots/${id}/`, { method: 'DELETE' }),
+
+    // --- Записи ---
+    createAppointment: (data) =>
+        request('/appointments/', { method: 'POST', body: data }),
+
+    getMyAppointments: (status) =>
+        request(`/appointments/${status ? `?status=${status}` : ''}`).then(listed),
+
+    cancelAppointment: (id) =>
+        request(`/appointments/${id}/cancel/`, { method: 'POST' }),
+
+    confirmAppointment: (id) =>
+        request(`/appointments/${id}/confirm/`, { method: 'POST' }),
+
+    completeAppointment: (id, outcome = null) =>
+        request(`/appointments/${id}/complete/`, {
+            method: 'POST',
+            body: outcome ? { outcome } : {},
+        }),
+
+    reviewAppointment: (id, payload) =>
+        request(`/appointments/${id}/review/`, { method: 'POST', body: payload }),
+
+    // --- Администрирование ---
+    getPendingDiplomas: (status = 'pending') =>
+        request(`/auth/users/pending-diplomas/?status=${status}`).then(listed),
+
+    verifyLawyer: (id, status) =>
+        request(`/auth/users/${id}/verify-diploma/`, {
+            method: 'POST',
+            body: { status },
+        }),
+
+    getAdminStats: () => request('/admin/stats/'),
+};
+
+export const auth = {
+    saveSession: (data) => {
+        localStorage.setItem(ACCESS_KEY, data.access);
+        if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
+        if (data.role) localStorage.setItem('role', data.role);
+        if (data.username) localStorage.setItem('username', data.username);
+        localStorage.setItem('is_lawyer', String(Boolean(data.is_lawyer)));
+    },
+    clearSession: () => {
+        localStorage.removeItem(ACCESS_KEY);
+        localStorage.removeItem(REFRESH_KEY);
+        localStorage.removeItem('role');
+        localStorage.removeItem('username');
+        localStorage.removeItem('is_lawyer');
+    },
+    isAuthenticated: () => Boolean(localStorage.getItem(ACCESS_KEY)),
+    role: () => localStorage.getItem('role') || 'client',
+    username: () => localStorage.getItem('username') || '',
+    homeForRole: (role = localStorage.getItem('role')) => {
+        if (role === 'admin') return '/admin';
+        if (role === 'lawyer') return '/lawyer-dashboard';
+        return '/dashboard';
+    },
+};

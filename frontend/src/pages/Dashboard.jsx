@@ -1,0 +1,268 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { api } from '../Api';
+
+const STATUSES = {
+    pending: { text: 'Ожидает юриста', className: 'status-pending' },
+    confirmed: { text: 'Подтверждено', className: 'status-confirmed' },
+    completed: { text: 'Завершено', className: 'status-completed' },
+    cancelled: { text: 'Отменено', className: 'status-cancelled' },
+};
+
+const OUTCOMES = { win: 'Выиграно', loss: 'Проиграно' };
+
+const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', {
+    day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+}) : '—');
+
+function Stars({ value }) {
+    return (
+        <span className="stars" aria-label={`Оценка ${value} из 5`}>
+            {'★'.repeat(value)}{'☆'.repeat(5 - value)}
+        </span>
+    );
+}
+
+export default function Dashboard() {
+    const location = useLocation();
+    const [profile, setProfile] = useState(null);
+    const [appointments, setAppointments] = useState([]);
+    const [error, setError] = useState('');
+    const [notice, setNotice] = useState(location.state?.booked ? 'Запись создана. Юрист скоро её подтвердит.' : '');
+    const [loading, setLoading] = useState(true);
+    const [busyId, setBusyId] = useState(null);
+    const [reviewDraft, setReviewDraft] = useState({});
+    const pendingProcessed = useRef(false);
+
+    const load = useCallback(async () => {
+        const [me, list] = await Promise.all([
+            api.getProfile(),
+            api.getMyAppointments(),
+        ]);
+        setProfile(me);
+        setAppointments(list);
+    }, []);
+
+    useEffect(() => {
+        const finishPendingBooking = async () => {
+            const lawyerId = localStorage.getItem('pending_lawyer_id');
+            const slotId = localStorage.getItem('pending_slot_id');
+            const serviceId = localStorage.getItem('pending_service_id');
+
+            if (!(lawyerId && slotId && serviceId) || pendingProcessed.current) return;
+            pendingProcessed.current = true;
+
+            try {
+                await api.createAppointment({
+                    lawyer: Number(lawyerId),
+                    service: Number(serviceId),
+                    slot: Number(slotId),
+                });
+                ['pending_lawyer_id', 'pending_slot_id', 'pending_service_id', 'pending_problem']
+                    .forEach((key) => localStorage.removeItem(key));
+                setNotice('Запись создана. Юрист скоро её подтвердит.');
+            } catch (err) {
+                setError(err.message || 'Не удалось завершить запись. Выберите слот заново.');
+                ['pending_lawyer_id', 'pending_slot_id', 'pending_service_id']
+                    .forEach((key) => localStorage.removeItem(key));
+            }
+        };
+
+        (async () => {
+            setLoading(true);
+            setError('');
+            await finishPendingBooking();
+            try {
+                await load();
+            } catch (err) {
+                setError(err.message || 'Не удалось загрузить заявки');
+            } finally {
+                setLoading(false);
+            }
+        })();
+    }, [load]);
+
+    const handleCancel = async (id) => {
+        if (!window.confirm('Отменить запись? Слот снова станет свободным.')) return;
+        setBusyId(id);
+        setError('');
+        setNotice('');
+        try {
+            await api.cancelAppointment(id);
+            setNotice('Запись отменена.');
+            await load();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const handleReview = async (id) => {
+        const draft = reviewDraft[id] || {};
+        setBusyId(id);
+        setError('');
+        try {
+            await api.reviewAppointment(id, {
+                rating: Number(draft.rating || 5),
+                comment: draft.comment || '',
+            });
+            setNotice('Спасибо за отзыв! Он учтён в рейтинге юриста.');
+            setReviewDraft((prev) => ({ ...prev, [id]: { rating: 5, comment: '' } }));
+            await load();
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusyId(null);
+        }
+    };
+
+    const counts = appointments.reduce((acc, item) => {
+        acc[item.status] = (acc[item.status] || 0) + 1;
+        return acc;
+    }, {});
+
+    if (loading) {
+        return <div className="page-shell"><div className="container"><p>Загружаем кабинет…</p></div></div>;
+    }
+
+    return (
+        <div className="page-shell">
+            <div className="container">
+                <div className="page-head">
+                    <div>
+                        <h1>Личный кабинет клиента</h1>
+                        <p className="muted">
+                            {profile ? `Добро пожаловать, ${profile.full_name || profile.username}!` : ''}
+                        </p>
+                    </div>
+                    <Link to="/" className="btn btn-primary">Найти юриста</Link>
+                </div>
+
+                {notice && <p className="alert alert-success">{notice}</p>}
+                {error && <p className="alert alert-error">{error}</p>}
+
+                <div className="stat-grid">
+                    <div className="stat-card">
+                        <span className="stat-value">{appointments.length}</span>
+                        <span className="stat-label">Всего заявок</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.pending || 0}</span>
+                        <span className="stat-label">Ожидают</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.confirmed || 0}</span>
+                        <span className="stat-label">Подтверждено</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">{counts.completed || 0}</span>
+                        <span className="stat-label">Завершено</span>
+                    </div>
+                </div>
+
+                <h2 className="section-title">Мои заявки</h2>
+
+                {appointments.length === 0 ? (
+                    <div className="panel empty-state">
+                        <p>Заявок пока нет.</p>
+                        <Link to="/" className="btn btn-primary">Описать проблему и выбрать юриста</Link>
+                    </div>
+                ) : (
+                    appointments.map((item) => {
+                        const status = STATUSES[item.status] || { text: item.status, className: '' };
+                        const canCancel = ['pending', 'confirmed'].includes(item.status)
+                            && item.slot_start_time
+                            && new Date(item.slot_start_time) > new Date();
+                        const canReview = item.status === 'completed' && !item.review;
+                        const draft = reviewDraft[item.id] || { rating: 5, comment: '' };
+
+                        return (
+                            <article key={item.id} className="panel case-card">
+                                <div className="case-head">
+                                    <div>
+                                        <h3>{item.service_name}</h3>
+                                        <p className="muted">Юрист: {item.lawyer_username}</p>
+                                    </div>
+                                    <span className={`status-badge ${status.className}`}>{status.text}</span>
+                                </div>
+
+                                <div className="case-grid">
+                                    <div><span className="muted">Время</span><strong>{fmtDateTime(item.slot_start_time)}</strong></div>
+                                    <div><span className="muted">Стоимость</span><strong>{item.estimated_price != null ? `${item.estimated_price} ₽` : '—'}</strong></div>
+                                    <div><span className="muted">Прогноз успеха</span><strong>{item.predicted_success != null ? `${Math.round(item.predicted_success * 100)}%` : '—'}</strong></div>
+                                    <div><span className="muted">Создана</span><strong>{fmtDateTime(item.created_at)}</strong></div>
+                                </div>
+
+                                {item.outcome && (
+                                    <p className="muted">Итог дела: <strong>{OUTCOMES[item.outcome] || item.outcome}</strong></p>
+                                )}
+
+                                {item.review && (
+                                    <div className="review-box">
+                                        <Stars value={item.review.rating} />
+                                        <span className="muted">{item.review.comment || 'Без комментария'}</span>
+                                    </div>
+                                )}
+
+                                <div className="actions-row">
+                                    {canCancel && (
+                                        <button
+                                            className="btn btn-danger btn-sm"
+                                            onClick={() => handleCancel(item.id)}
+                                            disabled={busyId === item.id}
+                                        >
+                                            {busyId === item.id ? 'Отменяем…' : 'Отменить запись'}
+                                        </button>
+                                    )}
+                                    {item.status === 'pending' && (
+                                        <span className="muted">Юрист ещё не подтвердил запись.</span>
+                                    )}
+                                </div>
+
+                                {canReview && (
+                                    <div className="review-form">
+                                        <h4>Оцените консультацию</h4>
+                                        <div className="star-picker">
+                                            {[1, 2, 3, 4, 5].map((value) => (
+                                                <button
+                                                    key={value}
+                                                    type="button"
+                                                    className={`star-button ${draft.rating >= value ? 'active' : ''}`}
+                                                    onClick={() => setReviewDraft((prev) => ({
+                                                        ...prev,
+                                                        [item.id]: { ...draft, rating: value },
+                                                    }))}
+                                                    aria-label={`${value} из 5`}
+                                                >
+                                                    ★
+                                                </button>
+                                            ))}
+                                        </div>
+                                        <textarea
+                                            className="input"
+                                            rows={2}
+                                            placeholder="Короткий отзыв (необязательно)"
+                                            value={draft.comment}
+                                            onChange={(e) => setReviewDraft((prev) => ({
+                                                ...prev,
+                                                [item.id]: { ...draft, comment: e.target.value },
+                                            }))}
+                                        />
+                                        <button
+                                            className="btn btn-primary btn-sm"
+                                            onClick={() => handleReview(item.id)}
+                                            disabled={busyId === item.id}
+                                        >
+                                            {busyId === item.id ? 'Отправляем…' : 'Отправить отзыв'}
+                                        </button>
+                                    </div>
+                                )}
+                            </article>
+                        );
+                    })
+                )}
+            </div>
+        </div>
+    );
+}

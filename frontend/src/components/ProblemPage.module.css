@@ -1,0 +1,158 @@
+/* src/components/ProblemPage.module.css */
+
+/* --- ОБЩИЙ КОНТЕЙНЕР --- */
+.container {
+    max-width: 800px;
+    margin: 40px auto;
+    padding: 0 20px;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    color: #1a202c;
+}
+
+/* --- ЗАГОЛОВКИ --- */
+h1 {
+    font-size: 2.2rem;
+    font-weight: 800;
+    color: #1a202c;
+    margin-bottom: 8px;
+    text-align: center;
+}
+
+p {
+    color: #4a5568;
+    font-size: 1.1rem;
+    text-align: center;
+    margin-bottom: 32px;
+}
+
+/* --- ПОЛЕ ВВОДА (TEXTAREA) --- */
+textarea {
+    width: 100%;
+    min-height: 120px;
+    padding: 16px;
+    font-size: 1rem;
+    font-family: inherit;
+    color: #2d3748;
+    background-color: #fff;
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
+    resize: vertical;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+
+textarea:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 4px rgba(21, 101, 192, 0.15);
+}
+
+/* --- КНОПКИ --- */
+.button {
+    display: inline-block;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.5;
+    color: white;
+    background-color: var(--blue);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease-in-out;
+    padding: 12px 24px;
+    margin-top: 12px;
+}
+
+.button:hover {
+    background-color: var(--blue-dark);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(21, 101, 192, 0.3);
+}
+
+.button:active {
+    transform: translateY(0);
+}
+
+.button:disabled {
+    background-color: #a0c0f0;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+}
+
+/* Кнопка "Описать другую проблему" (вторичная) */
+.resetButton {
+    background-color: transparent;
+    color: #718096;
+    border: 1px solid #cbd5e0;
+    padding: 8px 16px;
+    font-size: 0.9rem;
+    margin: 20px 0;
+}
+
+.resetButton:hover {
+    background-color: #f7fafc;
+    color: #2d3748;
+    box-shadow: none;
+    transform: none;
+}
+
+/* --- БЛОК РЕЗУЛЬТАТА --- */
+.result {
+    background-color: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 32px;
+    box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+    margin-bottom: 32px;
+}
+
+.result h2 {
+    font-size: 1.5rem;
+    color: var(--blue);
+    margin-top: 0;
+    margin-bottom: 16px;
+}
+
+/* Специальный класс для вероятности успеха */
+.successRate {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--blue);
+    margin-bottom: 20px;
+}
+
+/* --- СПИСКИ (ЧЕК-ЛИСТ ДОКУМЕНТОВ) --- */
+.result ul {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 0 0;
+}
+
+.result li {
+    position: relative;
+    padding: 8px 0 8px 28px;
+    border-bottom: 1px dashed #e2e8f0;
+    color: #4a5568;
+}
+
+.result li:last-child {
+    border-bottom: none;
+}
+
+/* Иконка документа перед каждым пунктом */
+.result li::before {
+    content: "📄";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 1.2rem;
+}
+
+/* --- РАЗДЕЛИТЕЛЬ --- */
+hr {
+    border: none;
+    border-top: 1px solid #e2e8f0;
+    margin: 32px 0;
+}
