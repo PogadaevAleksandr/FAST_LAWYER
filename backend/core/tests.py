@@ -1,0 +1,293 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.urls import reverse
+from django.test import override_settings
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.test import APITestCase
+
+from accounts.models import User
+from core.models import Appointment, Category, PriceRule, Service, TimeSlot
+
+
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+class MVPFlowTestCase(APITestCase):
+    """Сквозные проверки основного сценария и разграничения прав."""
+
+    def setUp(self):
+        self.category = Category.objects.create(
+            name='Семейное право',
+            keywords=['развод', 'алименты'],
+            base_success_rate=0.6,
+            required_docs=['Паспорт', 'Свидетельство о браке'],
+        )
+        self.consultation = Service.objects.create(name='Консультация', duration_minutes=30)
+        self.court = Service.objects.create(
+            name='Представительство в суде', duration_minutes=120,
+        )
+        for service in (self.consultation, self.court):
+            PriceRule.objects.create(
+                category=self.category, service=service, base_rate=Decimal('2000'),
+            )
+
+        self.lawyer = User.objects.create_user(
+            username='lawyer', password='pass12345', email='lawyer@test.local',
+            role='lawyer', is_lawyer=True, is_verified=True,
+            diploma_status='approved', category=self.category,
+        )
+        self.unapproved_lawyer = User.objects.create_user(
+            username='lawyer_pending', password='pass12345', email='pending@test.local',
+            role='lawyer', is_lawyer=True, diploma_status='pending',
+            category=self.category,
+        )
+        self.other_lawyer = User.objects.create_user(
+            username='lawyer_other', password='pass12345', email='other@test.local',
+            role='lawyer', is_lawyer=True, is_verified=True,
+            diploma_status='approved', category=self.category,
+        )
+        self.client_user = User.objects.create_user(
+            username='client', password='pass12345', email='client@test.local', role='client',
+        )
+        self.other_client = User.objects.create_user(
+            username='client2', password='pass12345', email='client2@test.local', role='client',
+        )
+        self.admin = User.objects.create_user(
+            username='admin', password='pass12345', email='admin@test.local',
+            role='admin', is_staff=True, is_superuser=True,
+        )
+
+        start = timezone.now() + timedelta(days=1)
+        self.slot = TimeSlot.objects.create(
+            lawyer=self.lawyer, service=self.consultation,
+            start_time=start, end_time=start + timedelta(minutes=30),
+        )
+
+    # ---------- helpers ----------
+
+    def _book(self, client=None, slot=None):
+        self.client.force_authenticate(client or self.client_user)
+        return self.client.post('/api/appointments/', {
+            'lawyer': self.lawyer.id,
+            'service': (slot or self.slot).service_id,
+            'slot': (slot or self.slot).id,
+        }, format='json')
+
+    def _create_appointment(self, service=None):
+        service = service or self.consultation
+        start = timezone.now() + timedelta(days=2)
+        slot = TimeSlot.objects.create(
+            lawyer=self.lawyer, service=service, start_time=start,
+            end_time=start + timedelta(minutes=service.duration_minutes),
+        )
+        response = self._book(slot=slot)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        return Appointment.objects.get(pk=response.data['id'])
+
+    # ---------- публичная часть ----------
+
+    def test_public_catalog_contains_only_approved_lawyers(self):
+        response = self.client.get('/api/lawyers/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        usernames = {item['username'] for item in response.data}
+        self.assertIn('lawyer', usernames)
+        self.assertIn('lawyer_other', usernames)
+        self.assertNotIn('lawyer_pending', usernames)
+
+    def test_public_lawyers_hide_private_contacts(self):
+        response = self.client.get('/api/auth/users/lawyers/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertTrue(response.data)
+        card = response.data[0]
+        self.assertNotIn('email', card)
+        self.assertNotIn('diploma_file', card)
+        self.assertIn('avg_rating', card)
+
+    def test_analyze_problem_returns_category(self):
+        response = self.client.post(
+            '/api/analyze/',
+            {'text': 'Муж подал на развод и хочет разделить имущество'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['category']['name'], 'Семейное право')
+        self.assertIn('success_rate', response.data)
+
+    def test_analyze_requires_description(self):
+        response = self.client.post('/api/analyze/', {'text': 'суд'}, format='json')
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
+    # ---------- основной сценарий ----------
+
+    def test_booking_confirm_complete_review_flow(self):
+        response = self._book()
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        appointment_id = response.data['id']
+
+        self.slot.refresh_from_db()
+        self.assertTrue(self.slot.is_booked)
+
+        # Второй клиент не может занять тот же слот
+        second = self._book(client=self.other_client)
+        self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
+
+        self.client.force_authenticate(self.lawyer)
+        confirm = self.client.post(f'/api/appointments/{appointment_id}/confirm/')
+        self.assertEqual(confirm.status_code, status.HTTP_200_OK)
+        self.assertEqual(confirm.data['status'], 'confirmed')
+
+        complete = self.client.post(
+            f'/api/appointments/{appointment_id}/complete/', {'outcome': 'win'}, format='json',
+        )
+        self.assertEqual(complete.status_code, status.HTTP_200_OK)
+        self.assertEqual(complete.data['status'], 'completed')
+
+        self.client.force_authenticate(self.client_user)
+        review = self.client.post(
+            f'/api/appointments/{appointment_id}/review/',
+            {'rating': 5, 'comment': 'Спасибо!'},
+            format='json',
+        )
+        self.assertEqual(review.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(
+            Appointment.objects.get(pk=appointment_id).outcome_confirmed_by_client
+        )
+
+        # Повторный отзыв запрещён
+        again = self.client.post(
+            f'/api/appointments/{appointment_id}/review/', {'rating': 4}, format='json',
+        )
+        self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
+
+    def test_court_case_requires_outcome(self):
+        appointment = self._create_appointment(service=self.court)
+        self.client.force_authenticate(self.lawyer)
+        self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+
+        without_outcome = self.client.post(f'/api/appointments/{appointment.id}/complete/')
+        self.assertEqual(without_outcome.status_code, status.HTTP_400_BAD_REQUEST)
+
+        with_outcome = self.client.post(
+            f'/api/appointments/{appointment.id}/complete/', {'outcome': 'loss'}, format='json',
+        )
+        self.assertEqual(with_outcome.status_code, status.HTTP_200_OK)
+        self.assertEqual(with_outcome.data['outcome'], 'loss')
+
+    def test_cancel_releases_slot_for_another_client(self):
+        appointment = self._create_appointment()
+
+        self.client.force_authenticate(self.client_user)
+        cancel = self.client.post(f'/api/appointments/{appointment.id}/cancel/')
+        self.assertEqual(cancel.status_code, status.HTTP_200_OK)
+
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.is_booked)
+        self.assertEqual(
+            Appointment.objects.get(pk=appointment.id).status, 'cancelled',
+        )
+
+        # Освободившийся слот снова доступен
+        response = self._book(client=self.other_client)
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    # ---------- права доступа ----------
+
+    def test_client_cannot_create_slot_or_confirm(self):
+        self.client.force_authenticate(self.client_user)
+        response = self.client.post('/api/time-slots/', {
+            'service': self.consultation.id,
+            'start_time': (timezone.now() + timedelta(days=3)).isoformat(),
+            'end_time': (timezone.now() + timedelta(days=3, minutes=30)).isoformat(),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        appointment = self._create_appointment()
+        response = self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_unapproved_lawyer_cannot_create_slots(self):
+        self.client.force_authenticate(self.unapproved_lawyer)
+        start = timezone.now() + timedelta(days=3)
+        response = self.client.post('/api/time-slots/', {
+            'service': self.consultation.id,
+            'start_time': start.isoformat(),
+            'end_time': (start + timedelta(minutes=30)).isoformat(),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    def test_lawyer_cannot_delete_foreign_slot(self):
+        self.client.force_authenticate(self.other_lawyer)
+        response = self.client.delete(f'/api/time-slots/{self.slot.id}/')
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+        self.assertTrue(TimeSlot.objects.filter(pk=self.slot.id).exists())
+
+    def test_foreign_client_cannot_read_appointment(self):
+        appointment = self._create_appointment()
+        self.client.force_authenticate(self.other_client)
+        response = self.client.get(f'/api/appointments/{appointment.id}/')
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_admin_moderation_and_stats(self):
+        self.client.force_authenticate(self.admin)
+        pending = self.client.get('/api/auth/users/pending-diplomas/')
+        self.assertEqual(pending.status_code, status.HTTP_200_OK)
+        self.assertIn(
+            self.unapproved_lawyer.username,
+            [item['username'] for item in pending.data],
+        )
+
+        approve = self.client.post(
+            f'/api/auth/users/{self.unapproved_lawyer.id}/verify-diploma/',
+            {'status': 'approved'}, format='json',
+        )
+        self.assertEqual(approve.status_code, status.HTTP_200_OK)
+        self.unapproved_lawyer.refresh_from_db()
+        self.assertEqual(self.unapproved_lawyer.diploma_status, 'approved')
+        self.assertTrue(self.unapproved_lawyer.is_verified)
+
+        stats = self.client.get('/api/admin/stats/')
+        self.assertEqual(stats.status_code, status.HTTP_200_OK)
+        self.assertIn('appointments_by_status', stats.data)
+
+    def test_client_cannot_moderate_or_view_stats(self):
+        self.client.force_authenticate(self.client_user)
+        self.assertEqual(
+            self.client.get('/api/auth/users/pending-diplomas/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get('/api/admin/stats/').status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
+
+@override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
+class AuthTestCase(APITestCase):
+    def test_public_signup_always_creates_client(self):
+        response = self.client.post('/api/auth/users/', {
+            'username': 'newuser',
+            'email': 'new@test.local',
+            'password': 'strongpass123',
+            'role': 'admin',
+            'is_lawyer': True,
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        user = User.objects.get(username='newuser')
+        self.assertEqual(user.role, 'client')
+        self.assertFalse(user.is_lawyer)
+        self.assertFalse(user.is_staff)
+
+    def test_login_returns_role(self):
+        User.objects.create_user(
+            username='client', password='pass12345', email='c@test.local', role='client',
+        )
+        response = self.client.post('/api/auth/token/', {
+            'username': 'client', 'password': 'pass12345',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['role'], 'client')
+        self.assertIn('access', response.data)
