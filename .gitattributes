@@ -1,0 +1,15 @@
+# Единые окончания строк в репозитории.
+# Shell-скрипты должны оставаться LF, иначе Docker не запустит entrypoint.sh.
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.js text eol=lf
+*.jsx text eol=lf
+*.css text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
