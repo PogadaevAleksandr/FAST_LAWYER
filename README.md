@@ -140,6 +140,9 @@ erDiagram
 | POST | `/api/appointments/{id}/review/` | клиент | отзыв `{rating, comment}` |
 | GET | `/api/admin/stats/` | админ | сводка по платформе |
 
+Служебный endpoint `GET /health` (без авторизации) проверяет приложение и
+соединение с PostgreSQL — используется healthcheck в Docker Compose.
+
 ---
 
 ## 6. Быстрый запуск в Docker (рекомендуется)

@@ -1,18 +1,32 @@
-from django.contrib import admin
-from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
-from rest_framework_simplejwt.views import (
-    TokenObtainPairView,
-    TokenRefreshView,
-)
+from django.contrib import admin
+from django.db import connection
+from django.http import JsonResponse
+from django.urls import include, path
+
+
+def health(request):
+    """Health-check для Docker и мониторинга: приложение и PostgreSQL живы."""
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT 1')
+        database_ok = True
+    except Exception:
+        database_ok = False
+
+    return JsonResponse(
+        {'status': 'ok' if database_ok else 'degraded', 'database': database_ok},
+        status=200 if database_ok else 503,
+    )
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
 
-    # Токены — только здесь
-    path('api/token/', TokenObtainPairView.as_view(), name='token_obtain_pair'),
-    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+    # Health-check без и со слешем — удобно для docker/CI
+    path('health', health, name='health'),
+    path('health/', health, name='health-slash'),
 
     # Приложения
     path('api/auth/', include(('accounts.urls', 'accounts'), namespace='accounts')),
