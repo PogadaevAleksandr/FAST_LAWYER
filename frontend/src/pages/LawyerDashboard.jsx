@@ -26,6 +26,7 @@ export default function LawyerDashboard() {
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
     const [creating, setCreating] = useState(false);
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
     const loadData = useCallback(async () => {
         const me = await api.getProfile();
@@ -59,6 +60,36 @@ export default function LawyerDashboard() {
         () => services.find((service) => String(service.id) === String(form.service)),
         [services, form.service],
     );
+
+    const winStats = useMemo(() => {
+        const decided = appointments.filter((item) => item.outcome);
+        const wins = decided.filter((item) => item.outcome === 'win').length;
+        return {
+            total: decided.length,
+            wins,
+            rate: decided.length ? Math.round((wins / decided.length) * 100) : null,
+        };
+    }, [appointments]);
+
+    const handleAvatarUpload = async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        const formData = new FormData();
+        formData.append('avatar', file);
+        setUploadingAvatar(true);
+        setError('');
+        setNotice('');
+        try {
+            await api.updateProfile(formData);
+            setNotice('Фото профиля обновлено.');
+            await loadData();
+        } catch (err) {
+            setError(err.message || 'Не удалось загрузить фото.');
+        } finally {
+            setUploadingAvatar(false);
+        }
+    };
 
     const runAction = async (id, action) => {
         setBusyId(id);
@@ -151,7 +182,22 @@ export default function LawyerDashboard() {
                         <h1>Кабинет юриста</h1>
                         <p className="muted">Добро пожаловать, {profile?.full_name || profile?.username}!</p>
                     </div>
-                    <Link to="/" className="btn btn-ghost">На главную</Link>
+                    <div className="header-actions">
+                        <label className="avatar-upload" title="Загрузить фото профиля">
+                            {profile?.avatar
+                                ? <img src={profile.avatar} alt="Фото профиля" />
+                                : <span>{(profile?.full_name || profile?.username || '?').trim().charAt(0).toUpperCase()}</span>}
+                            <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleAvatarUpload}
+                                hidden
+                                disabled={uploadingAvatar}
+                            />
+                            <small>{uploadingAvatar ? 'Загрузка…' : 'Фото'}</small>
+                        </label>
+                        <Link to="/" className="btn btn-ghost">На главную</Link>
+                    </div>
                 </div>
 
                 <div className={`panel diploma-banner ${approved ? 'diploma-approved' : 'diploma-pending'}`}>
@@ -193,6 +239,14 @@ export default function LawyerDashboard() {
                             {profile?.success_score != null ? `${Math.round(profile.success_score * 100)}%` : '—'}
                         </span>
                         <span className="stat-label">Индекс успеха</span>
+                    </div>
+                    <div className="stat-card">
+                        <span className="stat-value">
+                            {winStats.rate != null ? `${winStats.rate}%` : '—'}
+                        </span>
+                        <span className="stat-label">
+                            Процент побед{winStats.total ? ` (${winStats.wins} из ${winStats.total})` : ''}
+                        </span>
                     </div>
                 </div>
 

@@ -105,6 +105,40 @@ class MVPFlowTestCase(APITestCase):
         self.assertNotIn('diploma_file', card)
         self.assertIn('avg_rating', card)
 
+    def test_lawyer_catalog_exposes_win_rate_and_service_prices(self):
+        start = timezone.now() + timedelta(days=10)
+        for offset, outcome in enumerate(('win', 'loss')):
+            slot = TimeSlot.objects.create(
+                lawyer=self.lawyer,
+                service=self.consultation,
+                start_time=start + timedelta(days=offset),
+                end_time=start + timedelta(days=offset, minutes=30),
+            )
+            Appointment.objects.create(
+                client=self.client_user,
+                lawyer=self.lawyer,
+                service=self.consultation,
+                slot=slot,
+                status='completed',
+                outcome=outcome,
+                estimated_price=Decimal('2000'),
+                predicted_success=0.6,
+            )
+
+        response = self.client.get(f'/api/lawyers/?category={self.category.id}')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        card = next(item for item in response.data if item['username'] == 'lawyer')
+        self.assertEqual(card['cases_count'], 2)
+        self.assertEqual(card['win_rate'], 50)
+        self.assertEqual(card['wins_count'], 1)
+        self.assertEqual(card['losses_count'], 1)
+        self.assertEqual(
+            {service['name'] for service in card['services']},
+            {'Консультация', 'Представительство в суде'},
+        )
+        self.assertTrue(all('price' in service for service in card['services']))
+
     def test_analyze_problem_returns_category(self):
         response = self.client.post(
             '/api/analyze/',

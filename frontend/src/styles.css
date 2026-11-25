@@ -485,12 +485,67 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 }
 .booking-summary strong { color: var(--blue-dark); font-size: 17px; }
 
-.lawyer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.lawyer-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .lawyer-head .badge { margin: 0; }
+.lawyer-main { width: 100%; }
+.lawyer-avatar {
+  width: 52px; height: 52px; border-radius: 50%; flex: 0 0 52px;
+  background: #dbeafe; color: var(--blue-dark); font-weight: 800; font-size: 18px;
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.lawyer-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.lawyer-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lawyer-title strong { color: var(--blue-dark); font-size: 16px; }
 .lawyer-item .meta { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
 .lawyer-rating { font-size: 13px; color: var(--muted); margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lawyer-score { font-size: 13px; color: var(--muted); margin-bottom: 12px; }
+.lawyer-services {
+  list-style: none; margin: 0 0 12px; padding: 0;
+  border-top: 1px dashed var(--border); padding-top: 10px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.lawyer-services li { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); }
+.lawyer-services strong { color: var(--text); white-space: nowrap; }
 .lawyer-item .btn { width: 100%; }
+
+/* --- ВЫБОР КАТЕГОРИИ --- */
+.category-switch {
+  max-width: 520px; margin: 0 auto 24px; display: flex; flex-direction: column; gap: 6px;
+}
+.category-switch label { font-size: 13px; color: var(--muted); font-weight: 600; }
+
+/* --- ФОТО ЮРИСТА В КАБИНЕТЕ --- */
+.header-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.avatar-upload {
+  display: flex; align-items: center; gap: 8px; cursor: pointer;
+  background: #fff; border: 1px solid var(--border); border-radius: 12px;
+  padding: 6px 12px 6px 6px;
+}
+.avatar-upload img,
+.avatar-upload > span {
+  width: 38px; height: 38px; border-radius: 50%; object-fit: cover;
+  background: #dbeafe; color: var(--blue-dark); font-weight: 800;
+  display: flex; align-items: center; justify-content: center;
+}
+.avatar-upload small { font-size: 13px; color: var(--muted); font-weight: 600; }
+
+/* --- МОДАЛКА ВХОДА --- */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(15, 23, 42, .55);
+  display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 1000;
+}
+.modal-card {
+  position: relative; background: #fff; border-radius: 16px; padding: 28px;
+  width: 100%; max-width: 420px; box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+.modal-card h2 { margin: 0 0 6px; color: var(--blue-dark); }
+.modal-card p.modal-sub { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+.modal-card form { display: flex; flex-direction: column; gap: 10px; }
+.modal-close {
+  position: absolute; top: 12px; right: 14px; background: none; border: none;
+  font-size: 26px; line-height: 1; cursor: pointer; color: var(--muted);
+}
+.modal-links { margin-top: 14px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 
 .table-wrap { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; min-width: 720px; }

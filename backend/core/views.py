@@ -365,23 +365,47 @@ class LawyersListView(APIView):
 
         queryset = queryset.order_by('-success_score', '-cases')
 
+        # Цены услуг по категориям — одним запросом, чтобы не плодить N+1.
+        services_by_category = {}
+        for rule in PriceRule.objects.select_related('service').all():
+            services_by_category.setdefault(rule.category_id, []).append({
+                'id': rule.service_id,
+                'name': rule.service.name,
+                'duration_minutes': rule.service.duration_minutes,
+                'price': str(rule.base_rate),
+            })
+        for items in services_by_category.values():
+            items.sort(key=lambda item: item['name'])
+
         data = []
         for lawyer in queryset:
             wins = lawyer.lawyer_appointments.filter(
                 status='completed', outcome='win'
             ).count()
+            losses = lawyer.lawyer_appointments.filter(
+                status='completed', outcome='loss'
+            ).count()
+            avatar_url = None
+            if lawyer.avatar:
+                avatar_url = request.build_absolute_uri(lawyer.avatar.url)
             data.append({
                 'id': lawyer.id,
                 'username': lawyer.username,
                 'full_name': lawyer.get_full_name() or lawyer.username,
+                'avatar': avatar_url,
                 'category': (
                     {'id': lawyer.category.id, 'name': lawyer.category.name}
                     if lawyer.category else None
                 ),
+                'services': services_by_category.get(lawyer.category_id, []),
                 'is_new': lawyer.cases < 3,
                 'rating': round(lawyer.success_score * 100) if lawyer.cases >= 3 else None,
                 'success_score': round(lawyer.success_score, 4),
+                # Процент побед = win / total_cases. None, если дел с исходом ещё нет.
+                'win_rate': round(wins / lawyer.cases * 100) if lawyer.cases else None,
                 'success_rate': round(wins / lawyer.cases * 100) if lawyer.cases else None,
+                'wins_count': wins,
+                'losses_count': losses,
                 'cases_count': lawyer.cases,
                 'avg_rating': round(lawyer.avg_rating, 1) if lawyer.avg_rating else None,
                 'reviews_count': lawyer.reviews_count,

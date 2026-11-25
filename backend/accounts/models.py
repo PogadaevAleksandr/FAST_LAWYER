@@ -29,6 +29,8 @@ class User(AbstractUser):
         related_name='lawyers'
     )
 
+    # FileField, а не ImageField: проект не требует Pillow, а фото — необязательно.
+    avatar = models.FileField(upload_to='avatars/', null=True, blank=True, verbose_name="Фото профиля")
     diploma_file = models.FileField(upload_to='diplomas/', null=True, blank=True, verbose_name="Скан диплома")
     diploma_hash = models.CharField(max_length=64, blank=True, null=True)
     diploma_status = models.CharField(

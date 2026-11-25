@@ -7,8 +7,9 @@ import re
 #      здоровье, семья, ДТП, перепланировка, банкротство)
 #   2. Простые перехваты (SIMPLE_OVERRIDES) — таблица слов → категория
 #   3. Уровень кражи: развилка по сумме (ст. 7.27 КоАП vs ст. 158 УК)
-#   4. Взвешенный скоринг по реестру RULES (вес: strong=3, medium=1,
-#      keywords из базы=2) — покрывает все 29 категорий.
+#   4. Взвешенный скоринг по реестру RULES (вес: strong=5, medium=1,
+#      keywords из базы=3) — покрывает все 29 категорий.
+#      Категория выбирается только при сумме баллов >= SCORING_THRESHOLD (5).
 # Конвенция: слово со '*' — основа («алимент*» = алименты, алиментных),
 # без '*' — точное слово («муж» не матчит «мужчина»).
 # ============================================================
@@ -513,13 +514,21 @@ def _need_amount_response():
 
 
 def score_to_confidence(score):
-    if score >= 8:
+    if score >= 15:
         return 90
-    if score >= 5:
+    if score >= 10:
         return 85
-    if score >= 3:
+    if score >= 5:
         return 75
     return 65
+
+
+# Веса скоринга. Порог 5 означает: одного сильного совпадения достаточно,
+# а два ключевых слова из админки дают 3 + 3 = 6.
+SCORE_STRONG = 5
+SCORE_MEDIUM = 1
+SCORE_KEYWORD = 3
+SCORING_THRESHOLD = 5
 
 
 def score_categories(text, categories):
@@ -532,15 +541,15 @@ def score_categories(text, categories):
         if rule:
             for w in rule['strong']:
                 if hit(w, t):
-                    score += 3
+                    score += SCORE_STRONG
                     hits.append(w)
             for w in rule['medium']:
                 if hit(w, t):
-                    score += 1
+                    score += SCORE_MEDIUM
                     hits.append(w)
         for kw in normalize_keywords(cat.get('keywords')):
             if kw and kw in t:
-                score += 2
+                score += SCORE_KEYWORD
                 hits.append(kw)
         if score > 0:
             scored.append((score, cat, hits))
@@ -581,7 +590,7 @@ def analyze_problem(text, categories):
 
     # УРОВЕНЬ 5. Взвешенный скоринг по всем категориям
     scored = score_categories(text, categories)
-    if not scored or scored[0][0] < 3:
+    if not scored or scored[0][0] < SCORING_THRESHOLD:
         return {
             'category': None,
             'confidence': 0,

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, auth } from '../Api';
+import { api, auth, normalizeRole } from '../Api';
 import LawyerList from '../components/LawyerList';
 import SlotCalendar from '../components/SlotCalendar';
 
@@ -31,6 +31,7 @@ export default function Problems() {
     const [amount, setAmount] = useState('');
     const [needAmount, setNeedAmount] = useState(false);
     const [analysis, setAnalysis] = useState(null);
+    const [categories, setCategories] = useState([]);
     const [lawyers, setLawyers] = useState([]);
     const [slots, setSlots] = useState([]);
     const [selLawyer, setSelLawyer] = useState(null);
@@ -41,7 +42,17 @@ export default function Problems() {
     const [booking, setBooking] = useState(false);
     const [error, setError] = useState('');
     const [success, setSuccess] = useState('');
+    const [authOpen, setAuthOpen] = useState(false);
+    const [authForm, setAuthForm] = useState({ username: '', password: '' });
+    const [authError, setAuthError] = useState('');
+    const [authBusy, setAuthBusy] = useState(false);
     const slotsRef = useRef(null);
+
+    useEffect(() => {
+        api.getCategories()
+            .then((data) => setCategories(data))
+            .catch(() => setCategories([]));
+    }, []);
 
     useEffect(() => {
         const pendingProblem = localStorage.getItem('pending_problem');
@@ -98,6 +109,27 @@ export default function Problems() {
         }
     };
 
+    const handleCategoryChange = (event) => {
+        const categoryId = Number(event.target.value);
+        const category = categories.find((item) => item.id === categoryId);
+        if (!category) return;
+
+        setAnalysis((prev) => ({
+            ...(prev || {}),
+            category: {
+                id: category.id,
+                name: category.name,
+                required_docs: category.required_docs || [],
+            },
+            message: '',
+        }));
+        setSelLawyer(null);
+        setSelSlot(null);
+        setSlots([]);
+        setError('');
+        fetchLawyers(category.id);
+    };
+
     const runAnalyze = async (description) => {
         setLoading(true);
         setError('');
@@ -146,6 +178,22 @@ export default function Problems() {
         setTimeout(() => slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
     };
 
+    const finishBooking = async () => {
+        await api.createAppointment({
+            lawyer: selLawyer.id,
+            service: selSlot.service,
+            slot: selSlot.id,
+        });
+        ['pending_lawyer_id', 'pending_slot_id', 'pending_service_id', 'pending_problem']
+            .forEach((key) => localStorage.removeItem(key));
+        navigate('/dashboard', { state: { booked: true } });
+    };
+
+    const reloadSlots = async () => {
+        if (!selLawyer) return;
+        try { setSlots(await api.getSlots(selLawyer.id)); } catch { /* ignore */ }
+    };
+
     const handleBook = async () => {
         if (!selLawyer || !selSlot) {
             setError('Выберите юриста и время.');
@@ -155,11 +203,13 @@ export default function Problems() {
         setSuccess('');
 
         if (!auth.isAuthenticated()) {
+            // Сохраняем выбор — после входа запись создастся автоматически.
             localStorage.setItem('pending_lawyer_id', String(selLawyer.id));
             localStorage.setItem('pending_slot_id', String(selSlot.id));
             localStorage.setItem('pending_service_id', String(selSlot.service));
             localStorage.setItem('pending_problem', text);
-            navigate('/login');
+            setAuthError('');
+            setAuthOpen(true);
             return;
         }
 
@@ -170,21 +220,42 @@ export default function Problems() {
 
         setBooking(true);
         try {
-            await api.createAppointment({
-                lawyer: selLawyer.id,
-                service: selSlot.service,
-                slot: selSlot.id,
-            });
-            localStorage.removeItem('pending_problem');
-            navigate('/dashboard', { state: { booked: true } });
+            await finishBooking();
         } catch (err) {
             setError(err.message || 'Не удалось создать запись.');
-            // Слот мог занять кто-то другой — обновим список
-            if (selLawyer) {
-                try { setSlots(await api.getSlots(selLawyer.id)); } catch { /* ignore */ }
-            }
+            await reloadSlots();
         } finally {
             setBooking(false);
+        }
+    };
+
+    const handleAuthSubmit = async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        setAuthBusy(true);
+        try {
+            const data = await api.login(authForm);
+            const role = normalizeRole(data.role, data.is_lawyer);
+            if (role !== 'client') {
+                setAuthError('Этот аккаунт не является клиентским. Войдите как клиент.');
+                return;
+            }
+            auth.saveSession(data);
+            setAuthOpen(false);
+            setAuthForm({ username: '', password: '' });
+            setBooking(true);
+            try {
+                await finishBooking();
+            } catch (err) {
+                setError(err.message || 'Не удалось создать запись.');
+                await reloadSlots();
+            } finally {
+                setBooking(false);
+            }
+        } catch (err) {
+            setAuthError(err.message || 'Неверный логин или пароль.');
+        } finally {
+            setAuthBusy(false);
         }
     };
 
@@ -249,6 +320,26 @@ export default function Problems() {
                     <p className="success-rate">
                         Ориентировочная вероятность успеха: {analysis.success_rate}%
                     </p>
+
+                    {categories.length > 0 && (
+                        <div className="category-switch">
+                            <label htmlFor="category-select">Категория права — можно изменить</label>
+                            <select
+                                id="category-select"
+                                className="input"
+                                value={analysis.category?.id || ''}
+                                onChange={handleCategoryChange}
+                            >
+                                {!analysis.category?.id && <option value="">Выберите категорию</option>}
+                                {categories.map((category) => (
+                                    <option key={category.id} value={category.id}>
+                                        {category.name}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
 
                     {analysis.message && <p>{analysis.message}</p>}
 
@@ -354,6 +445,59 @@ export default function Problems() {
                     </div>
                 </div>
             </section>
+
+            {authOpen && (
+                <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title">
+                    <div className="modal-card">
+                        <button
+                            type="button"
+                            className="modal-close"
+                            aria-label="Закрыть"
+                            onClick={() => setAuthOpen(false)}
+                        >
+                            ×
+                        </button>
+                        <h2 id="auth-modal-title">Вход, чтобы записаться</h2>
+                        <p className="modal-sub">
+                            Ваш выбор сохранён. Войдите — и запись создастся автоматически.
+                        </p>
+
+                        <form onSubmit={handleAuthSubmit}>
+                            <input
+                                className="input"
+                                type="text"
+                                placeholder="Имя пользователя"
+                                autoComplete="username"
+                                value={authForm.username}
+                                onChange={(e) => setAuthForm({ ...authForm, username: e.target.value })}
+                                required
+                            />
+                            <input
+                                className="input"
+                                type="password"
+                                placeholder="Пароль"
+                                autoComplete="current-password"
+                                value={authForm.password}
+                                onChange={(e) => setAuthForm({ ...authForm, password: e.target.value })}
+                                required
+                            />
+                            {authError && <p className="error">{authError}</p>}
+                            <button type="submit" className="btn btn-primary" disabled={authBusy || booking}>
+                                {authBusy || booking ? 'Записываем…' : 'Войти и записаться'}
+                            </button>
+                        </form>
+
+                        <div className="modal-links">
+                            <Link to="/register" onClick={() => setAuthOpen(false)}>
+                                Нет аккаунта? Зарегистрироваться
+                            </Link>
+                            <Link to="/login" onClick={() => setAuthOpen(false)}>
+                                Открыть страницу входа
+                            </Link>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }

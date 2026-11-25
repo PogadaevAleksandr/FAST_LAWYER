@@ -66,19 +66,21 @@ class UserDetailSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     diploma_reviewer = SimpleUserSerializer(read_only=True, allow_null=True)
     diploma_file = serializers.FileField(read_only=True, allow_null=True)
+    avatar = serializers.FileField(read_only=True, allow_null=True)
 
     avg_rating = serializers.SerializerMethodField()
     cases_count = serializers.SerializerMethodField()
     reviews_count = serializers.SerializerMethodField()
+    win_rate = serializers.SerializerMethodField()
     is_new = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = (
             'id', 'username', 'first_name', 'last_name', 'email', 'role', 'is_lawyer',
-            'is_verified', 'success_score', 'category',
+            'is_verified', 'success_score', 'category', 'avatar',
             'diploma_reviewer', 'diploma_status', 'diploma_file',
-            'avg_rating', 'cases_count', 'reviews_count', 'is_new',
+            'avg_rating', 'cases_count', 'reviews_count', 'win_rate', 'is_new',
         )
         read_only_fields = fields
 
@@ -86,6 +88,16 @@ class UserDetailSerializer(serializers.ModelSerializer):
         return obj.lawyer_appointments.filter(
             status='completed', outcome__isnull=False
         ).count()
+
+    def get_win_rate(self, obj):
+        """Процент побед = win / total_cases (только завершённые дела с исходом)."""
+        total = self.get_cases_count(obj)
+        if not total:
+            return None
+        wins = obj.lawyer_appointments.filter(
+            status='completed', outcome='win'
+        ).count()
+        return round(wins / total * 100)
 
     def get_reviews_count(self, obj):
         return obj.reviews_received.count()
@@ -109,8 +121,8 @@ class PublicLawyerSerializer(UserDetailSerializer):
     class Meta(UserDetailSerializer.Meta):
         fields = (
             'id', 'username', 'first_name', 'last_name', 'role', 'is_lawyer',
-            'is_verified', 'success_score', 'category',
-            'avg_rating', 'cases_count', 'reviews_count', 'is_new',
+            'is_verified', 'success_score', 'category', 'avatar',
+            'avg_rating', 'cases_count', 'reviews_count', 'win_rate', 'is_new',
         )
         read_only_fields = fields
 
@@ -119,6 +131,7 @@ class MeSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
     diploma_reviewer = SimpleUserSerializer(read_only=True, allow_null=True)
     diploma_file = serializers.FileField(required=False, allow_null=True)
+    avatar = serializers.FileField(required=False, allow_null=True)
     full_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -126,7 +139,7 @@ class MeSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'username', 'first_name', 'last_name', 'full_name', 'email',
             'role', 'is_lawyer', 'is_staff', 'is_verified', 'success_score',
-            'category', 'diploma_reviewer', 'diploma_file', 'diploma_status',
+            'category', 'avatar', 'diploma_reviewer', 'diploma_file', 'diploma_status',
         )
         read_only_fields = (
             'id', 'username', 'role', 'is_lawyer', 'is_staff', 'is_verified',
@@ -139,7 +152,13 @@ class MeSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         diploma_file = validated_data.pop('diploma_file', None)
+        avatar = validated_data.pop('avatar', None)
         instance = super().update(instance, validated_data)
+
+        update_fields = []
+        if avatar:
+            instance.avatar = avatar
+            update_fields.append('avatar')
         if diploma_file:
             file_hash = hashlib.sha256(diploma_file.read()).hexdigest()
             diploma_file.seek(0)
@@ -147,9 +166,11 @@ class MeSerializer(serializers.ModelSerializer):
             instance.diploma_hash = file_hash
             instance.diploma_status = 'pending'
             instance.is_verified = False
-            instance.save(update_fields=[
+            update_fields += [
                 'diploma_file', 'diploma_hash', 'diploma_status', 'is_verified',
-            ])
+            ]
+        if update_fields:
+            instance.save(update_fields=update_fields)
         return instance
 
 

@@ -13,7 +13,7 @@ class CustomUserAdmin(UserAdmin):
             'classes': ('wide',),
             'fields': (
                 'username', 'email', 'password1', 'password2',
-                'role', 'is_lawyer', 'is_verified', 'category',
+                'role', 'is_lawyer', 'is_verified', 'category', 'avatar',
                 'diploma_file', 'diploma_status'
             ),
         }),
@@ -28,6 +28,7 @@ class CustomUserAdmin(UserAdmin):
                 'is_verified',
                 'success_score',
                 'category',
+                'avatar',
                 'diploma_file',
                 'diploma_hash',
                 'diploma_status',
