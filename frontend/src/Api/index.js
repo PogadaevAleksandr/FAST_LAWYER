@@ -175,11 +175,21 @@ export const api = {
     getAdminStats: () => request('/admin/stats/'),
 };
 
+/**
+ * У старых аккаунтов role мог остаться 'client' при is_lawyer=true.
+ * Флаг is_lawyer считается главным, кроме администратора.
+ */
+export const normalizeRole = (role, isLawyer) => {
+    if (role === 'admin') return 'admin';
+    if (isLawyer) return 'lawyer';
+    return role || 'client';
+};
+
 export const auth = {
     saveSession: (data) => {
         localStorage.setItem(ACCESS_KEY, data.access);
         if (data.refresh) localStorage.setItem(REFRESH_KEY, data.refresh);
-        if (data.role) localStorage.setItem('role', data.role);
+        localStorage.setItem('role', normalizeRole(data.role, data.is_lawyer));
         if (data.username) localStorage.setItem('username', data.username);
         localStorage.setItem('is_lawyer', String(Boolean(data.is_lawyer)));
     },
@@ -191,9 +201,12 @@ export const auth = {
         localStorage.removeItem('is_lawyer');
     },
     isAuthenticated: () => Boolean(localStorage.getItem(ACCESS_KEY)),
-    role: () => localStorage.getItem('role') || 'client',
+    role: () => normalizeRole(
+        localStorage.getItem('role'),
+        localStorage.getItem('is_lawyer') === 'true',
+    ),
     username: () => localStorage.getItem('username') || '',
-    homeForRole: (role = localStorage.getItem('role')) => {
+    homeForRole: (role = auth.role()) => {
         if (role === 'admin') return '/admin';
         if (role === 'lawyer') return '/lawyer-dashboard';
         return '/dashboard';

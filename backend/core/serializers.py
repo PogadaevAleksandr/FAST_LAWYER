@@ -72,7 +72,7 @@ class TimeSlotSerializer(serializers.ModelSerializer):
             'is_booked', 'is_past', 'lawyer_username', 'service_name', 'price',
         )
         read_only_fields = (
-            'id', 'is_booked', 'is_past', 'lawyer_username', 'service_name', 'price',
+            'id', 'lawyer', 'is_booked', 'is_past', 'lawyer_username', 'service_name', 'price',
         )
 
     def get_price(self, obj):

@@ -12,13 +12,20 @@ class IsApprovedLawyer(permissions.BasePermission):
 
     def has_permission(self, request, view):
         user = request.user
-        return bool(
-            user
-            and user.is_authenticated
-            and user.role == 'lawyer'
-            and user.is_lawyer
-            and user.diploma_status == 'approved'
-        )
+        if not (user and user.is_authenticated):
+            return False
+        # is_lawyer — главный флаг роли. Старые аккаунты могли иметь
+        # role='client' при is_lawyer=True, поэтому на role не опираемся.
+        if not user.is_lawyer:
+            self.message = 'Это действие доступно только юристам. Войдите в аккаунт юриста.'
+            return False
+        if user.diploma_status != 'approved':
+            self.message = (
+                'Ваш диплом ещё не одобрен администратором. '
+                'Создание слотов станет доступно после проверки.'
+            )
+            return False
+        return True
 
 
 class IsAdminLawyer(permissions.BasePermission):

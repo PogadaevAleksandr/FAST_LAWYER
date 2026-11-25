@@ -1,4 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
+import { auth } from '../Api';
 
 /**
  * Защищённый маршрут с проверкой роли.
@@ -7,7 +8,7 @@ import { Navigate, useLocation } from 'react-router-dom';
 export default function PrivateRoute({ children, roles }) {
     const location = useLocation();
     const token = localStorage.getItem('access_token');
-    const role = localStorage.getItem('role') || 'client';
+    const role = auth.role();
 
     if (!token) {
         return <Navigate to="/login" replace state={{ from: location.pathname }} />;

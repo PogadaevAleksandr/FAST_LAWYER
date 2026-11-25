@@ -216,7 +216,11 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
-        data['role'] = self.user.role
+        # Флаг is_lawyer важнее устаревшего role='client' у старых аккаунтов.
+        if self.user.is_lawyer and self.user.role != 'admin':
+            data['role'] = 'lawyer'
+        else:
+            data['role'] = self.user.role
         data['is_lawyer'] = self.user.is_lawyer
         data['is_staff'] = self.user.is_staff
         data['username'] = self.user.username

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { api, auth } from '../Api';
+import { api, auth, normalizeRole } from '../Api';
 
 export default function LoginPage() {
     const navigate = useNavigate();
@@ -20,7 +20,7 @@ export default function LoginPage() {
             const data = await api.login(form);
             auth.saveSession(data);
 
-            const role = data.role || 'client';
+            const role = normalizeRole(data.role, data.is_lawyer);
 
             // Если гость выбрал слот до входа, кабинет клиента завершит запись
             if (role === 'client' && localStorage.getItem('pending_slot_id')) {

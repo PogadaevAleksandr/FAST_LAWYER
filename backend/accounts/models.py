@@ -49,5 +49,24 @@ class User(AbstractUser):
         related_name='verified_lawyers'
     )
 
+    def save(self, *args, **kwargs):
+        """Держим role и is_lawyer согласованными.
+
+        Старые аккаунты могли получить is_lawyer=True без role='lawyer'
+        (поле role появилось позже). Из-за этого юрист видел кабинет клиента.
+        """
+        if self.is_lawyer and self.role == 'client':
+            self.role = 'lawyer'
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = set(update_fields) | {'role'}
+        elif not self.is_lawyer and self.role == 'lawyer':
+            self.role = 'client'
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = set(update_fields) | {'role'}
+
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return self.username

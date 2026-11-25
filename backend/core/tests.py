@@ -218,6 +218,23 @@ class MVPFlowTestCase(APITestCase):
         }, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_stale_lawyer_role_can_create_slot(self):
+        """Юрист со старым role='client' всё равно может создавать слоты."""
+        User.objects.filter(pk=self.lawyer.pk).update(role='client')
+        stale = User.objects.get(pk=self.lawyer.pk)
+        self.assertTrue(stale.is_lawyer)
+        self.assertEqual(stale.role, 'client')  # обходим автосинхронизацию в save()
+
+        self.client.force_authenticate(stale)
+        start = timezone.now() + timedelta(days=4)
+        response = self.client.post('/api/time-slots/', {
+            'service': self.consultation.id,
+            'start_time': start.isoformat(),
+            'end_time': (start + timedelta(minutes=30)).isoformat(),
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['lawyer'], stale.id)
+
     def test_lawyer_cannot_delete_foreign_slot(self):
         self.client.force_authenticate(self.other_lawyer)
         response = self.client.delete(f'/api/time-slots/{self.slot.id}/')
@@ -291,3 +308,18 @@ class AuthTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['role'], 'client')
         self.assertIn('access', response.data)
+
+    def test_login_returns_lawyer_for_stale_role(self):
+        """is_lawyer главнее устаревшего role='client' в ответе на логин."""
+        user = User.objects.create_user(
+            username='nata', password='pass12345', email='nata@test.local',
+            role='lawyer', is_lawyer=True, diploma_status='approved',
+        )
+        User.objects.filter(pk=user.pk).update(role='client')
+
+        response = self.client.post('/api/auth/token/', {
+            'username': 'nata', 'password': 'pass12345',
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['role'], 'lawyer')
+        self.assertTrue(response.data['is_lawyer'])
