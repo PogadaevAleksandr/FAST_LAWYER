@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from accounts.serializers import SimpleUserSerializer
 from .models import Appointment, Category, PriceRule, Review, Service, TimeSlot
+from .utils import default_price_for_service
 
 COURT_SERVICE_PATTERN = re.compile(r'суд|представительств', re.IGNORECASE)
 
@@ -77,11 +78,11 @@ class TimeSlotSerializer(serializers.ModelSerializer):
 
     def get_price(self, obj):
         if not obj.lawyer.category_id:
-            return None
+            return default_price_for_service(obj.service)
         rule = PriceRule.objects.filter(
             category=obj.lawyer.category, service=obj.service
         ).first()
-        return rule.base_rate if rule else None
+        return rule.base_rate if rule else default_price_for_service(obj.service)
 
     def get_is_past(self, obj):
         return obj.end_time < timezone.now()

@@ -21,7 +21,7 @@ from .serializers import (
     ServiceSerializer,
     TimeSlotSerializer,
 )
-from .utils import analyze_problem, update_lawyer_rating
+from .utils import analyze_problem, default_price_for_service, update_lawyer_rating
 
 User = get_user_model()
 
@@ -179,10 +179,9 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         price_rule = PriceRule.objects.filter(
             category=lawyer.category, service=service
         ).first()
-        if not price_rule:
-            raise ValidationError({
-                'detail': 'Для специализации юриста не настроена цена на эту услугу.'
-            })
+        estimated_price = (
+            price_rule.base_rate if price_rule else default_price_for_service(service)
+        )
 
         slot.is_booked = True
         slot.save(update_fields=['is_booked'])
@@ -195,7 +194,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             lawyer=lawyer,
             service=service,
             slot=slot,
-            estimated_price=price_rule.base_rate,
+            estimated_price=estimated_price,
             predicted_success=predicted_success,
         )
         return Response(

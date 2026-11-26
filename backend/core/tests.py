@@ -196,6 +196,22 @@ class MVPFlowTestCase(APITestCase):
         )
         self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_booking_works_without_price_rule(self):
+        """Если админ не настроил цену, запись всё равно создаётся по фолбэку."""
+        PriceRule.objects.filter(
+            category=self.category, service=self.consultation
+        ).delete()
+
+        response = self._book()
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        appointment = Appointment.objects.get(pk=response.data['id'])
+        self.assertEqual(appointment.estimated_price, Decimal('1500'))
+        self.assertTrue(appointment.slot.is_booked)
+
+        slots = self.client.get(f'/api/time-slots/?lawyer={self.lawyer.id}')
+        self.assertEqual(slots.status_code, status.HTTP_200_OK)
+
     def test_court_case_requires_outcome(self):
         appointment = self._create_appointment(service=self.court)
         self.client.force_authenticate(self.lawyer)

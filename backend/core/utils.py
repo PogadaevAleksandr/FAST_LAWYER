@@ -28,6 +28,35 @@ def any_hit(words, text):
     return any(hit(w, text) for w in words)
 
 
+from decimal import Decimal
+
+# Базовые цены по названию услуги. Нужны, если для пары
+# «категория — услуга» администратор ещё не настроил PriceRule.
+DEFAULT_PRICES = (
+    ('консультац', Decimal('1500')),
+    ('представительств', Decimal('8000')),
+    ('суд', Decimal('8000')),
+    ('составлен', Decimal('3000')),
+    ('документ', Decimal('3000')),
+    ('исков', Decimal('3000')),
+    ('претенз', Decimal('3000')),
+    ('жалоб', Decimal('3000')),
+    ('заявлен', Decimal('3000')),
+    ('ходатайств', Decimal('3000')),
+    ('договор', Decimal('3000')),
+)
+DEFAULT_SERVICE_PRICE = Decimal('2000')
+
+
+def default_price_for_service(service):
+    """Цена-фолбэк, если для специализации юриста нет PriceRule."""
+    name = (getattr(service, 'name', '') or '').lower()
+    for fragment, price in DEFAULT_PRICES:
+        if fragment in name:
+            return price
+    return DEFAULT_SERVICE_PRICE
+
+
 def normalize_keywords(kw):
     """Принимает и список, и строку 'развод, алименты' — отдаёт чистый список."""
     if isinstance(kw, str):

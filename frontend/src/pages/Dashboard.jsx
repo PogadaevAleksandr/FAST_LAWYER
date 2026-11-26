@@ -82,6 +82,14 @@ export default function Dashboard() {
         })();
     }, [load]);
 
+    // Статус подтверждения приходит от юриста — обновляем кабинет без перезагрузки.
+    useEffect(() => {
+        const timer = window.setInterval(() => {
+            load().catch(() => {});
+        }, 15000);
+        return () => window.clearInterval(timer);
+    }, [load]);
+
     const handleCancel = async (id) => {
         if (!window.confirm('Отменить запись? Слот снова станет свободным.')) return;
         setBusyId(id);
@@ -188,7 +196,7 @@ export default function Dashboard() {
                                 </div>
 
                                 <div className="case-grid">
-                                    <div><span className="muted">Время</span><strong>{fmtDateTime(item.slot_start_time)}</strong></div>
+                                    <div><span className="muted">Дата и время</span><strong>{fmtDateTime(item.slot_start_time)}</strong></div>
                                     <div><span className="muted">Стоимость</span><strong>{item.estimated_price != null ? `${item.estimated_price} ₽` : '—'}</strong></div>
                                     <div><span className="muted">Прогноз успеха</span><strong>{item.predicted_success != null ? `${Math.round(item.predicted_success * 100)}%` : '—'}</strong></div>
                                     <div><span className="muted">Создана</span><strong>{fmtDateTime(item.created_at)}</strong></div>
@@ -216,7 +224,9 @@ export default function Dashboard() {
                                         </button>
                                     )}
                                     {item.status === 'pending' && (
-                                        <span className="muted">Юрист ещё не подтвердил запись.</span>
+                                        <span className="muted">
+                                            Юрист ещё не подтвердил запись. Дата, время и стоимость уже закреплены за вами.
+                                        </span>
                                     )}
                                 </div>
 
