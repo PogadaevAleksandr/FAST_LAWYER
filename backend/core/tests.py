@@ -154,6 +154,97 @@ class MVPFlowTestCase(APITestCase):
         response = self.client.post('/api/analyze/', {'text': 'суд'}, format='json')
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_scoring_handles_latin_category_names_and_returns_score(self):
+        """Латинская C в названии категории не должна ломать поиск правила."""
+        from core.utils import analyze_problem, score_categories
+
+        categories = [
+            {
+                'id': 1,
+                'name': 'Cемейное право',  # латинская C, как в базе
+                'keywords': [],
+                'base_success_rate': 0.6,
+                'required_docs': ['Паспорт'],
+            },
+        ]
+        result = analyze_problem('муж подал на развод', categories)
+        scored = score_categories('муж подал на развод', categories)
+
+        self.assertEqual(result['category']['id'], 1)
+        self.assertTrue(scored)
+        self.assertGreaterEqual(scored[0][0], 5)
+        self.assertIn('развод', scored[0][2])
+
+    def test_scoring_returns_low_confidence_instead_of_fallback(self):
+        """Слабое совпадение отдаёт категорию с пометкой, а не пустой ответ."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 2,
+                'name': 'Уголовное право:Должностные преступления(Коррупция)',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('чиновник ведёт себя странно', categories)
+
+        self.assertEqual(result['category']['id'], 2)
+        self.assertTrue(result['low_confidence'])
+        self.assertIn('message', result)
+
+    def test_scoring_of_corruption_and_business_taxes(self):
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 3,
+                'name': 'Уголовное право:Должностные преступления(Коррупция)',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+            {
+                'id': 4,
+                'name': 'Административное право:Бизнес и налоги',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+            {
+                'id': 5,
+                'name': 'Гражданское право:Общие споры',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+        ]
+
+        corruption = analyze_problem('чиновник требует взятку за разрешение', categories)
+        taxes = analyze_problem('проблема с визами и налогами', categories)
+
+        self.assertEqual(corruption['category']['id'], 3)
+        self.assertEqual(taxes['category']['id'], 4)
+
+    def test_unknown_problem_gets_general_category(self):
+        """Без совпадений возвращается общая категория, если она есть в базе."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 6,
+                'name': 'Гражданское право:Общие споры',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('нужен совет по непонятной ситуации', categories)
+
+        self.assertEqual(result['category']['id'], 6)
+        self.assertTrue(result['low_confidence'])
+
     # ---------- основной сценарий ----------
 
     def test_booking_confirm_complete_review_flow(self):

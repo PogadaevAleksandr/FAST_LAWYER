@@ -17,8 +17,26 @@ import re
 
 # ---------- БАЗОВЫЕ ХЕЛПЕРЫ ----------
 
+# Латиница, визуально совпадающая с кириллицей. В базе встречаются имена
+# вроде «Cемейное право» с латинской C — без замены правило не находится.
+CONFUSABLES = str.maketrans({
+    'c': 'с', 'o': 'о', 'e': 'е', 'a': 'а', 'p': 'р',
+    'x': 'х', 'y': 'у', 'k': 'к', 'm': 'м', 't': 'т',
+    'h': 'н', 'b': 'в',
+})
+
+
+def normalize_text(value):
+    """Нижний регистр, ё→е, латиница-двойники→кириллица, лишние пробелы."""
+    text = (value or '').lower().replace('ё', 'е')
+    text = text.translate(CONFUSABLES)
+    return re.sub(r'\s+', ' ', text).strip()
+
+
 def hit(word, text):
     """'алимент*' — основа слова, 'муж' — точное слово."""
+    word = normalize_text(word)
+    text = normalize_text(text)
     base = re.escape(word.rstrip('*'))
     pattern = r'\b' + base + (r'\w*' if word.endswith('*') else r'\b')
     return re.search(pattern, text) is not None
@@ -60,16 +78,17 @@ def default_price_for_service(service):
 def normalize_keywords(kw):
     """Принимает и список, и строку 'развод, алименты' — отдаёт чистый список."""
     if isinstance(kw, str):
-        return [k.strip().lower() for k in kw.split(',') if k.strip()]
-    return [str(k).strip().lower() for k in (kw or []) if str(k).strip()]
+        return [normalize_text(k) for k in kw.split(',') if k.strip()]
+    return [normalize_text(k) for k in (kw or []) if str(k).strip()]
 
 
 def find_category(categories, *roots):
     """Ищет категорию по любому из корней имени (в сегменте после «:» или «/»)."""
     for root in roots:
+        root = normalize_text(root)
         for c in categories:
-            name = c['name'].lower()
-            for seg in re.split(r'[:/]', name):
+            name = normalize_text(c['name'])
+            for seg in re.split(r'[:/.]', name):
                 if root in seg.strip():
                     return c
     return None
@@ -100,7 +119,7 @@ RULES = {
                    'вывела актив*', 'общее собрание участник*'],
         'medium': ['партнер*', 'совет директоров', 'акционер*'],
     },
-    'проверки и лицензия': {
+    'проверки и лиценз': {
         'strong': ['потребнадзор', 'пожарн*', 'налоговая проверк*',
                    'трудовая инспекц*', 'внепланов'],
         'medium': ['проверк*', 'лицензи*', 'инспекц*'],
@@ -144,14 +163,29 @@ RULES = {
         'medium': ['представили', 'позвонил*', 'перевел деньги', 'перевела деньги',
                    'отправил деньги', 'отправила деньги', 'не отвечает'],
     },
-    'визы и налоги': {
-        'strong': ['виза и налоги', 'визы и налоги'],
-        'medium': ['виза', 'налог*', 'фнс', 'декларац*'],
+    'бизнес и налоги': {
+        'strong': ['виза и налоги', 'визы и налоги', 'визами и налогами',
+                   'уклонение от налог*', 'не платил налог*', 'не платила налог*',
+                   'черная зарплата', 'черная заработная'],
+        'medium': ['виза', 'виз*', 'налог*', 'фнс', 'декларац*',
+                   'банк*', 'счет', 'списан*'],
     },
-    'банк и налоги': {
-        'strong': ['уклонение от налог*', 'не платил налоги', 'черная зарплата',
-                   'черная заработная'],
-        'medium': ['налог*', 'фнс', 'банк*', 'счет', 'списан*'],
+    'должностн': {
+        'strong': ['взятк*', 'коррупц*', 'превышение полномочий',
+                   'злоупотреблен*', 'требует взятку', 'взяли взятку'],
+        'medium': ['чиновник*', 'полицейский', 'участковый', 'должностн*'],
+    },
+    'ипотечн': {
+        'strong': ['ипотек*', 'очередь на квартиру', 'материнский капитал'],
+        'medium': ['банк*', 'кредит*', 'заемщик*', 'залог*', 'застройщик*'],
+    },
+    'наследственн': {
+        'strong': ['наследств*', 'завещани*', 'нотариус*', 'вступить в наследство'],
+        'medium': ['наследник*', 'наследодател*', 'доля в наследстве'],
+    },
+    'наркотик': {
+        'strong': ['наркотик*', 'марихуан*', 'мефедрон*', 'героин*', 'закладк*'],
+        'medium': ['хранение', 'сбыт', 'полиц*', 'обыск*'],
     },
     'обжалование штрафов': {
         'strong': ['обжаловать штраф', 'постановление гибдд', 'обжаловать постановлен*',
@@ -235,7 +269,7 @@ CIVIL_ROOTS = ('общие споры', 'договорн')  # фолбэк гр
 
 def _rule_for(name_lower):
     """Возвращает (ключ, правило) для имени категории или (None, None)."""
-    segments = [s.strip() for s in re.split(r'[:/]', name_lower)]
+    segments = [s.strip() for s in re.split(r'[:/]', normalize_text(name_lower))]
     for frag, rule in RULES.items():
         for seg in segments:
             if frag in seg and not any(
@@ -449,6 +483,8 @@ SIMPLE_OVERRIDES = [
      'match': ['мошенничество'], 'conf': 99},
     {'name': 'НАСЛЕДСТВО', 'words': ['наследство', 'наследник', 'завещание', 'нотариус'],
      'match': ['наслед'], 'conf': 99},
+    {'name': 'НЕНАДЛЕЖАЩИЙ ИСТЕЦ', 'words': ['ненадлежащий истец', 'ненадлежащ*'],
+     'match': ['общие споры'], 'conf': 90},
     {'name': 'ЛИШЕНИЕ ПРАВ', 'words': ['лишили прав', 'лишение прав', 'забрали права',
                                        'пьяный за рул'],
      'match': ['движение'], 'conf': 99},
@@ -518,8 +554,9 @@ def _sp_theft(t, categories, max_amount):
 # ФОРМАТЫ ОТВЕТА
 # ============================================================
 
-def _format_response(category, confidence):
-    return {
+def _format_response(category, confidence, score=None, matched_keywords=None,
+                     low_confidence=False):
+    data = {
         'category': {
             'id': category['id'],
             'name': category['name'],
@@ -528,6 +565,14 @@ def _format_response(category, confidence):
         'confidence': confidence,
         'success_rate': int(category.get('base_success_rate', 0.5) * 100),
     }
+    if score is not None:
+        data['score'] = score
+        data['matched_keywords'] = matched_keywords or []
+    if low_confidence:
+        data['low_confidence'] = True
+        data['message'] = ('Категория определена приблизительно. Проверьте её '
+                           'и при необходимости выберите вручную.')
+    return data
 
 
 def _need_amount_response():
@@ -562,10 +607,10 @@ SCORING_THRESHOLD = 5
 
 def score_categories(text, categories):
     """Взвешенный скоринг по RULES + keywords базы. Возвращает [(score, cat, hits)]."""
-    t = text.lower()
+    t = normalize_text(text)
     scored = []
     for cat in categories:
-        frag, rule = _rule_for(cat['name'].lower())
+        frag, rule = _rule_for(cat['name'])
         score, hits = 0, []
         if rule:
             for w in rule['strong']:
@@ -591,7 +636,7 @@ def score_categories(text, categories):
 # ============================================================
 
 def analyze_problem(text, categories):
-    t = text.lower()
+    t = normalize_text(text)
     max_amount = parse_amount(text)
 
     for handler in (_sp_damage, _sp_bank_fraud, _sp_general_fraud, _sp_mistake,
@@ -619,7 +664,14 @@ def analyze_problem(text, categories):
 
     # УРОВЕНЬ 5. Взвешенный скоринг по всем категориям
     scored = score_categories(text, categories)
-    if not scored or scored[0][0] < SCORING_THRESHOLD:
+    if not scored:
+        # Совсем нет совпадений — отдаём общую гражданско-правовую категорию,
+        # чтобы клиент не остался без списка документов и юристов.
+        general = find_category(categories, 'общие споры')
+        if general:
+            return _format_response(
+                general, 50, score=0, matched_keywords=[], low_confidence=True,
+            )
         return {
             'category': None,
             'confidence': 0,
@@ -629,8 +681,20 @@ def analyze_problem(text, categories):
                        'опишите проблему подробнее или выберите категорию вручную.',
         }
 
-    best_score, best_match, _hits = scored[0]
-    return _format_response(best_match, score_to_confidence(best_score))
+    best_score, best_match, hits = scored[0]
+
+    # Слабые совпадения (ниже порога) не отбрасываем: лучше показать
+    # наиболее вероятную категорию с пометкой, чем пустой экран.
+    if best_score < SCORING_THRESHOLD:
+        return _format_response(
+            best_match, score_to_confidence(best_score),
+            score=best_score, matched_keywords=hits, low_confidence=True,
+        )
+
+    return _format_response(
+        best_match, score_to_confidence(best_score),
+        score=best_score, matched_keywords=hits,
+    )
 
 
 # ============================================================
@@ -671,20 +735,20 @@ SELF_TEST_CASES = [
     ('партнер вывел активы из компании', 'корпоративн'),
     ('угнали машину от подъезда', 'угон'),
     ('требую возмещение ущерба за разбитую машину', 'общие'),
-    ('суд говорит, что я ненадлежащий истец', 'надлежащ'),
-    ('чиновник требует взятку за разрешение', 'обжалование действий'),
+    ('суд говорит, что я ненадлежащий истец', 'общие'),
+    ('чиновник требует взятку за разрешение', 'должностн'),
     ('водитель сбил пешехода насмерть', 'тяжкими'),
     ('сосед ударил меня и сломал нос', 'побои'),
     ('украли кошелек с сумкой, в нем 5000 рублей', 'кража'),
     ('мошенники обманули, я перевел деньги на чужую карту', 'мошеннич'),
-    ('проблема с визами и налогами', 'визы и налоги'),
-    ('не платил налоги, теперь черная зарплата раскрыта', 'банк и налоги'),
+    ('проблема с визами и налогами', 'бизнес и налоги'),
+    ('не платил налоги, теперь черная зарплата раскрыта', 'бизнес и налоги'),
     ('приставы арестовали счет за неоплаченный штраф', 'обжалование штрафов'),
     ('в полиции составили протокол и требуют объяснения', 'общественн'),
     ('нужен вид на жительство', 'миграция'),
     ('сосед украл мою дрель, она стоит 2000 рублей', 'мелкое хищение'),
     ('сосед захватил часть участка, нужно межевание', 'земельн'),
-    ('подрядчик сделал ремонт некачественно, услугу не оказали', 'потребительск'),
+    ('подрядчик сделал ремонт некачественно, услугу не оказали', 'защита прав'),
     ('у меня забрали права за пьянку', 'движение'),
     ('открываю бизнес, нужна регистрация ип', 'регистрац'),
     ('конкурент скопировал наш товарный знак и логотип', 'интеллектуальн'),
@@ -701,8 +765,8 @@ def run_self_test(categories):
     ok = 0
     for text, expected in SELF_TEST_CASES:
         resp = analyze_problem(text, cats)
-        name = (resp.get('category') or {}).get('name', '').lower()
-        passed = expected in name
+        name = normalize_text((resp.get('category') or {}).get('name', ''))
+        passed = normalize_text(expected) in name
         ok += passed
         print(('PASS' if passed else 'FAIL'), '|', text, '→', name or 'fallback')
     print(f'Итог: {ok}/{len(SELF_TEST_CASES)}')

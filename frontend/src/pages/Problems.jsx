@@ -342,6 +342,18 @@ export default function Problems() {
 
 
                     {analysis.message && <p>{analysis.message}</p>}
+                    {analysis.low_confidence && (
+                        <p>
+                            <span className="status-badge status-pending">
+                                Категория определена приблизительно
+                            </span>
+                        </p>
+                    )}
+                    {analysis.matched_keywords?.length > 0 && (
+                        <p className="muted">
+                            Совпавшие слова: {analysis.matched_keywords.join(', ')}
+                        </p>
+                    )}
 
                     {analysis.category?.required_docs?.length > 0 && (
                         <>
