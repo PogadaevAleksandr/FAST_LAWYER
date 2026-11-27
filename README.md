@@ -1,355 +1,82 @@
-# Быстрый Юрист — MVP-платформа юридических консультаций
-
-Full-stack проект для дипломного MVP: клиент описывает юридическую проблему,
-система определяет категорию права, показывает проверенных юристов и свободные
-слоты, а клиент записывается на консультацию. Юрист подтверждает заявку,
-завершает дело и получает отзыв.
-
-> Тема реализована как «онлайн-запись на юридические услуги» (формат BookEasy):
-> услуга → специалист → свободный слот → бронирование → статусы → отзыв.
-
----
-
-## 1. Проблема и пользователь
-
-**Проблема.** Человеку сложно понять, к какому юристу идти со своей ситуацией,
-сколько будет стоить консультация и когда есть свободное время.
-
-**Пользователь.** Клиент, которому нужна юридическая помощь; юрист-партнёр,
-который хочет получать заявки; администратор, который проверяет дипломы
-и следит за платформой.
-
-**Основной сценарий (демонстрация на защите):**
-
-1. Клиент описывает проблему на главной странице.
-2. Система определяет категорию права и чек-лист документов.
-3. Клиент выбирает одобренного юриста и свободный слот.
-4. Гость регистрируется/входит — выбранный слот не теряется и запись создаётся.
-5. Юрист видит заявку и подтверждает её.
-6. После консультации юрист завершает запись (для судебных услуг — с исходом).
-7. Клиент видит статус и оставляет отзыв; рейтинг юриста пересчитывается.
-
----
-
-## 2. Стек (обязательный по требованиям MVP)
-
-| Слой | Технологии |
-|---|---|
-| Backend | Python 3.12, Django 6.1, Django REST Framework |
-| Авторизация | JWT (djangorestframework-simplejwt) |
-| База данных | PostgreSQL 16 |
-| Frontend | React 19, React Router 7, Vite |
-| Стили | HTML/CSS (собственные стили, без UI-фреймворка) |
-| Инфраструктура | Docker, Docker Compose, nginx, gunicorn |
-| Тесты | Django TestCase / DRF APITestCase |
-| Git | осмысленные коммиты, `.gitignore`, секреты только в `.env` |
-
----
-
-## 3. Роли и права
-
-| Возможность | Клиент | Юрист | Администратор |
-|---|:---:|:---:|:---:|
-| Регистрация / вход | ✅ | ✅ | ✅ (создаётся админом) |
-| Разбор проблемы, каталог юристов | ✅ | ✅ | ✅ |
-| Бронирование слота | ✅ | — | — |
-| Просмотр своих заявок | ✅ | ✅ | все заявки |
-| Отмена своей записи | ✅ | ✅ | ✅ |
-| Подтверждение / завершение заявки | — | ✅ (после одобрения диплома) | — |
-| Создание слотов | — | ✅ (после одобрения диплома) | — |
-| Отзыв о консультации | ✅ | — | — |
-| Модерация дипломов, статистика | — | — | ✅ |
-
-Две полноценные бизнес-роли — **клиент** и **юрист**; администратор выполняет
-только служебные функции.
-
----
-
-## 4. Модели данных
-
-```mermaid
-erDiagram
-    User ||--o{ TimeSlot : "публикует"
-    User ||--o{ Appointment : "клиент"
-    User ||--o{ Appointment : "юрист"
-    User ||--o{ Review : "пишет"
-    User }o--|| Category : "специализация"
-    Category ||--o{ PriceRule : "имеет"
-    Service ||--o{ PriceRule : "имеет"
-    Service ||--o{ TimeSlot : "услуга"
-    Service ||--o{ Appointment : "услуга"
-    TimeSlot ||--o| Appointment : "бронируется"
-    Appointment ||--o| Review : "получает"
-```
-
-| Модель | Назначение | Ключевые поля |
-|---|---|---|
-| `User` | Клиент / юрист / администратор | `role`, `is_lawyer`, `diploma_status`, `success_score` |
-| `Category` | Категория права | `keywords`, `base_success_rate`, `required_docs` |
-| `Service` | Услуга | `name`, `duration_minutes` |
-| `PriceRule` | Цена «категория + услуга» | `base_rate`, уникальная пара |
-| `TimeSlot` | Свободное время юриста | `lawyer`, `service`, `start_time`, `is_booked` |
-| `Appointment` | Запись на консультацию | `status`, `estimated_price`, `outcome` |
-| `Review` | Отзыв клиента | `rating` (1–5), `comment`, один на запись |
-
-Основные бизнес-правила:
-
-- слот нельзя создать в прошлом; длительность слота строго равна длительности услуги;
-- один слот нельзя забронировать дважды (блокировка строки `select_for_update`);
-- отмена записи освобождает слот;
-- завершить заявку может только назначенный юрист, подтвердить — тоже;
-- для услуги со словом «суд»/«представительство» исход `win/loss` обязателен;
-- отзыв доступен только клиенту завершённой записи и только один раз;
-- непроверенный юрист не появляется в каталоге и не может публиковать слоты.
-
----
-
-## 5. API (DRF)
-
-Базовый префикс — `/api/`. Аутентификация: `Authorization: Bearer <access>`.
-
-### Авторизация и профиль
-
-| Метод | Endpoint | Доступ | Назначение |
-|---|---|---|---|
-| POST | `/api/auth/users/` | все | регистрация клиента |
-| POST | `/api/auth/register-lawyer/` | все | регистрация юриста с дипломом |
-| POST | `/api/auth/token/` | все | вход, возвращает JWT + роль |
-| POST | `/api/auth/token/refresh/` | все | обновление access-токена |
-| GET/PATCH | `/api/auth/me/` | авторизованные | профиль, загрузка диплома |
-| GET | `/api/auth/users/lawyers/?category=` | все | каталог одобренных юристов |
-| GET | `/api/auth/users/pending-diplomas/` | админ | дипломы на проверке |
-| POST | `/api/auth/users/{id}/verify-diploma/` | админ | одобрить/отклонить диплом |
-
-### Справочники, запись и кабинет
-
-| Метод | Endpoint | Доступ | Назначение |
-|---|---|---|---|
-| GET | `/api/categories/` | все | категории права |
-| GET | `/api/services/` | все | услуги и длительность |
-| POST | `/api/analyze/` | все | разбор текста проблемы |
-| GET | `/api/lawyers/` | все | юристы с рейтингом |
-| GET | `/api/time-slots/?lawyer=&upcoming=true` | все | свободные слоты |
-| POST | `/api/time-slots/` | одобренный юрист | создать слот |
-| DELETE | `/api/time-slots/{id}/` | владелец | удалить свободный слот |
-| POST | `/api/appointments/` | клиент | забронировать слот |
-| GET | `/api/appointments/` | авторизованные | свои заявки (админ — все) |
-| POST | `/api/appointments/{id}/confirm/` | юрист | подтвердить заявку |
-| POST | `/api/appointments/{id}/cancel/` | участники | отменить и освободить слот |
-| POST | `/api/appointments/{id}/complete/` | юрист | завершить, `{outcome}` |
-| POST | `/api/appointments/{id}/review/` | клиент | отзыв `{rating, comment}` |
-| GET | `/api/admin/stats/` | админ | сводка по платформе |
-
-Служебный endpoint `GET /health` (без авторизации) проверяет приложение и
-соединение с PostgreSQL — используется healthcheck в Docker Compose.
-
----
-
-## 6. Быстрый запуск в Docker (рекомендуется)
-
-Нужен установленный Docker Desktop (или Docker Engine + Compose v2).
-
-```bash
-# 1. Скопировать пример окружения
-copy .env.example .env      # Windows
-# cp .env.example .env      # macOS / Linux
-
-# 2. Для Docker обязательно выключить DEBUG и задать свой SECRET_KEY
-#    (в .env):
-#    DEBUG=False
-#    SECRET_KEY=длинная-случайная-строка
-#    ALLOWED_HOSTS=localhost,127.0.0.1,backend
-
-# 3. Собрать и запустить
-docker compose up --build
-```
-
-Готово:
-
-- приложение — <http://localhost:3000>
-- API — <http://localhost:8000/api/>
-- Django-админка — <http://localhost:8000/admin/>
-- health-check — <http://localhost:8000/health/>
-
-При первом старте backend сам ждёт PostgreSQL, применяет миграции,
-собирает статику и (если `SEED_DEMO=true`) создаёт демо-данные. Первый
-запуск может занять до минуты — healthcheck учитывает это через
-`start_period`.
-
-Полезные команды:
-
-```bash
-docker compose ps                 # статус и healthcheck контейнеров
-docker compose logs -f backend    # логи Django/gunicorn
-docker compose logs -f frontend   # логи nginx
-docker compose up -d --build      # пересобрать и запустить в фоне
-docker compose down               # остановить контейнеры
-docker compose down -v            # остановить и удалить базу и media
-```
-
-Особенности конфигурации:
-
-- backend работает от непривилегированного пользователя `app`;
-- PostgreSQL, media и статика хранятся в именованных volume
-  (`pgdata`, `media_data`, `static_data`);
-- `collectstatic` кладёт файлы в общий volume, nginx отдаёт `/static/` и
-  `/media/` напрямую, не нагружая gunicorn;
-- nginx проксирует только `/api/` и `/admin/`, сжимает ответы и отдаёт
-  security-заголовки;
-- сборка использует BuildKit-кэш pip/npm, поэтому повторные сборки быстрее;
-- секреты и `DEBUG=True` не должны попадать в production-окружение.
-
----
-
-## 7. Локальный запуск без Docker
-
-### 7.1 База данных
-
-Создайте базу PostgreSQL (по умолчанию `urist`) и укажите параметры в `.env`.
-
-### 7.2 Backend
-
-```bash
-cd backend
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-# source .venv/bin/activate     # macOS / Linux
-
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py seed_demo
-python manage.py runserver
-```
-
-API будет доступно на <http://localhost:8000>.
-
-### 7.3 Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Приложение будет доступно на <http://localhost:3000>; Vite проксирует `/api`
-на `http://localhost:8000`.
-
----
-
-## 8. Демо-аккаунты
-
-Создаются командой `python manage.py seed_demo` (или автоматически в Docker).
-
-| Роль | Логин | Пароль |
-|---|---|---|
-| Администратор | `admin` | `admin12345` |
-| Юрист (диплом одобрен) | `lawyer` | `lawyer12345` |
-| Юрист (на проверке) | `lawyer_new` | `lawyer12345` |
-| Клиент | `client` | `client12345` |
-
-Демо-данные: 5 категорий права, 3 услуги, прайс-матрица, 84 свободных слота,
-одна завершённая консультация с отзывом и одна заявка «Ожидает».
-
-**Сценарий показа:** войти как `admin` → одобрить `lawyer_new` → выйти →
-войти как `client` → на главной описать «муж подал на развод…» → выбрать
-юриста и слот → увидеть заявку в кабинете → войти как `lawyer` → подтвердить
-и завершить → снова `client` → оставить отзыв.
-
----
-
-## 9. Тесты
-
-```bash
-cd backend
-python manage.py test
-```
-
-15 тестов проверяют:
-
-- регистрацию (нельзя создать админа через публичный endpoint);
-- выдачу роли в JWT;
-- публичный каталог только с одобренными юристами;
-- отсутствие email и скана диплома в публичной карточке юриста;
-- разбор проблемы и валидацию текста;
-- полный сценарий: бронь → подтверждение → завершение → отзыв;
-- запрет двойного бронирования и освобождение слота при отмене;
-- обязательный исход для судебного дела;
-- права: клиент не создаёт слоты, непроверенный юрист не работает,
-  чужой слот/заявка недоступны;
-- модерацию дипломов и статистику только для админа.
-
----
-
-## 10. Структура проекта
+# Структура проекта
 
 ```
 urist2/
 ├── backend/
-│   ├── accounts/            # User, регистрация, JWT, модерация дипломов
-│   ├── core/                # Category, Service, PriceRule, TimeSlot,
-│   │   ├── management/      # Appointment, Review, API, скоринг проблемы
-│   │   └── tests.py         # 15 тестов MVP-сценария
-│   ├── config/              # settings.py, urls.py
+│   ├── accounts/
+│   │   ├── migrations/
+│   │   ├── admin.py
+│   │   ├── apps.py
+│   │   ├── models.py
+│   │   ├── serializers.py
+│   │   ├── tests.py
+│   │   ├── urls.py
+│   │   └── views.py
+│   ├── config/
+│   │   ├── asgi.py
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── core/
+│   │   ├── management/
+│   │   │   └── commands/
+│   │   │       ├── reset_demo_slots.py
+│   │   │       └── seed_demo.py
+│   │   ├── migrations/
+│   │   ├── admin.py
+│   │   ├── apps.py
+│   │   ├── models.py
+│   │   ├── permissions.py
+│   │   ├── serializers.py
+│   │   ├── tests.py
+│   │   ├── urls.py
+│   │   ├── utils.py
+│   │   └── views.py
+│   ├── .dockerignore
 │   ├── Dockerfile
 │   ├── entrypoint.sh
+│   ├── manage.py
 │   └── requirements.txt
 ├── frontend/
+│   ├── public/
 │   ├── src/
-│   │   ├── Api/             # клиент API, JWT, refresh
-│   │   ├── components/      # Layout, LawyerList, SlotCalendar
-│   │   ├── pages/           # главная, вход, кабинеты, админка
-│   │   └── routes/          # PrivateRoute с проверкой роли
+│   │   ├── Api/
+│   │   │   └── index.js
+│   │   ├── assets/
+│   │   ├── components/
+│   │   │   ├── LawyerList.jsx
+│   │   │   ├── Layout.jsx
+│   │   │   ├── ProblemPage.module.css
+│   │   │   └── SlotCalendar.jsx
+│   │   ├── pages/
+│   │   │   ├── Admin.jsx
+│   │   │   ├── Dashboard.jsx
+│   │   │   ├── LawyerDashboard.jsx
+│   │   │   ├── LawyerRegisterPage.jsx
+│   │   │   ├── LoginPage.jsx
+│   │   │   ├── NotFound.jsx
+│   │   │   ├── Problems.jsx
+│   │   │   └── RegisterClientPage.jsx
+│   │   ├── routes/
+│   │   │   └── PrivateRoute.jsx
+│   │   ├── utils/
+│   │   │   └── formatPrice.js
+│   │   ├── App.css
+│   │   ├── App.jsx
+│   │   ├── index.css
+│   │   ├── main.jsx
+│   │   └── styles.css
+│   ├── .dockerignore
 │   ├── Dockerfile
-│   └── nginx.conf
-├── docker-compose.yml
+│   ├── eslint.config.js
+│   ├── index.html
+│   ├── nginx.conf
+│   ├── package-lock.json
+│   ├── package.json
+│   └── vite.config.js
 ├── .env.example
+├── .gitattributes
+├── .gitignore
+├── docker-compose.yml
 └── README.md
 ```
-
----
-
-## 11. Ограничения MVP
-
-По требованиям диплома в проект **не** включены: микросервисы, WebSocket/realtime,
-онлайн-оплата, мобильное приложение, Redis/Celery, собственная ML-модель.
-Классификатор проблемы — прозрачные правила и ключевые слова, без внешнего AI.
-
-Возможные бонусы после стабильного MVP: календарное отображение слотов,
-фильтры по цене/категории, email-уведомления, экспорт статистики.
-
----
-
-## 12. Безопасность и Git
-
-- `.env` с секретами не коммитится; в репозитории только `.env.example`.
-- Публичная регистрация всегда создаёт клиента — роль нельзя подделать запросом.
-- Пароли хранятся только в виде хеша Django.
-- Права проверяются на backend, а не только скрытием кнопок в UI.
-- Сканы дипломов доступны по ссылке и проверяются администратором.
-
-Пример осмысленных коммитов:
-
-```
-feat(auth): JWT-вход с ролью и регистрация клиента
-feat(core): бронирование слота с защитой от двойной записи
-feat(admin): API и интерфейс модерации дипломов
-fix(frontend): сохранить выбранный слот после входа гостя
-chore(docker): compose с PostgreSQL, gunicorn и nginx
-docs: README, ER-схема и сценарий демонстрации
-```
-
----
-
-## 13. Частые проблемы
-
-| Проблема | Решение |
-|---|---|
-| `connection refused` к PostgreSQL | проверьте `.env` и что контейнер `db` здоров |
-| Порт 3000/8000 занят | остановите другой процесс или измените порты в compose |
-| Нет юристов в каталоге | администратор должен одобрить диплом |
-| Не создаётся слот | юрист не одобрен, время в прошлом или не совпадает длительность услуги |
-| Не видно скан диплома | файл лежит в `media/`; в Docker — в общем volume `media_data` |
-| `Invalid HTTP_HOST header` | добавьте домен/IP в `ALLOWED_HOSTS` в `.env` и перезапустите backend |
-| `CSRF verification failed` в админке | добавьте адрес в `CSRF_TRUSTED_ORIGINS` (например, `http://127.0.0.1:8000`) |
-| Backend unhealthy после старта | смотрите `docker compose logs backend`; первый запуск может идти до минуты |
-| Ошибка «интервал пересекается» при создании слота | выберите другое время: занятые интервалы видны в кабинете юриста. Демо-слоты старой версии можно пересоздать: `docker compose exec backend python manage.py reset_demo_slots` |
