@@ -190,9 +190,13 @@ docker compose down -v            # остановить и удалить ба�
 Особенности конфигурации:
 
 - backend работает от непривилегированного пользователя `app`;
-- PostgreSQL и media хранятся в именованных volume (`pgdata`, `media_data`);
-- nginx проксирует `/api/`, `/admin/`, `/static/`, `/media/` на backend,
-  сжимает ответы и отдаёт security-заголовки;
+- PostgreSQL, media и статика хранятся в именованных volume
+  (`pgdata`, `media_data`, `static_data`);
+- `collectstatic` кладёт файлы в общий volume, nginx отдаёт `/static/` и
+  `/media/` напрямую, не нагружая gunicorn;
+- nginx проксирует только `/api/` и `/admin/`, сжимает ответы и отдаёт
+  security-заголовки;
+- сборка использует BuildKit-кэш pip/npm, поэтому повторные сборки быстрее;
 - секреты и `DEBUG=True` не должны попадать в production-окружение.
 
 ---

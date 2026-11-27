@@ -42,8 +42,11 @@ services:
       POSTGRES_HOST: db
       POSTGRES_PORT: 5432
       SEED_DEMO: ${SEED_DEMO:-true}
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-3}
+      GUNICORN_TIMEOUT: ${GUNICORN_TIMEOUT:-120}
     volumes:
       - media_data:/app/media
+      - static_data:/app/staticfiles
     depends_on:
       db:
         condition: service_healthy
@@ -67,6 +70,7 @@ services:
         condition: service_healthy
     volumes:
       - media_data:/var/www/media:ro
+      - static_data:/var/www/static:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/"]
       interval: 10s
@@ -80,3 +84,5 @@ services:
 volumes:
   pgdata:
   media_data:
+  # collectstatic кладёт файлы сюда, nginx отдаёт их напрямую.
+  static_data:
