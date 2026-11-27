@@ -12,6 +12,14 @@ export class ApiError extends Error {
     }
 }
 
+const FIELD_LABELS = {
+    start_time: 'Время начала',
+    end_time: 'Время окончания',
+    service: 'Услуга',
+    slot: 'Слот',
+    detail: 'Ошибка',
+};
+
 const readError = (data) => {
     if (!data) return 'Произошла ошибка. Попробуйте ещё раз.';
     if (typeof data === 'string') return data;
@@ -20,7 +28,7 @@ const readError = (data) => {
     if (typeof data === 'object') {
         const parts = Object.entries(data).map(([field, value]) => {
             const text = Array.isArray(value) ? value.join(', ') : String(value);
-            return `${field}: ${text}`;
+            return `${FIELD_LABELS[field] || field}: ${text}`;
         });
         return parts.join(' · ');
     }

@@ -80,6 +80,17 @@ SERVICES = [
     ('Представительство в суде', 120),
 ]
 
+# Непересекающееся расписание демо-слотов на каждый день.
+# Раньше слоты создавались на 10/12/14/16 для всех услуг сразу,
+# из-за чего интервалы одного юриста пересекались и запись ломалась.
+DEMO_SLOT_SCHEDULE = [
+    (9, 0, 'Консультация'),               # 09:00–09:30
+    (10, 0, 'Составление документа'),      # 10:00–11:00
+    (12, 0, 'Консультация'),               # 12:00–12:30
+    (13, 0, 'Представительство в суде'),   # 13:00–15:00
+    (16, 0, 'Консультация'),               # 16:00–16:30
+]
+
 # Цена зависит от категории права и услуги
 PRICE_MATRIX = {
     'Семейное право': ['1500', '4000', '14000'],
@@ -172,28 +183,39 @@ class Command(BaseCommand):
         return user
 
     def _create_slots(self, lawyer, services):
-        """Свободные слоты на 7 дней вперёд: 10:00, 12:00, 14:00, 16:00."""
+        """Свободные слоты на 7 дней вперёд по непересекающемуся расписанию."""
         now = timezone.localtime()
         created = 0
+        skipped = 0
         for day in range(1, 8):
             date = (now + timedelta(days=day)).date()
-            for service_name, duration in SERVICES:
+            for hour, minute, service_name in DEMO_SLOT_SCHEDULE:
                 service = services[service_name]
-                for hour in (10, 12, 14, 16):
-                    start = timezone.make_aware(
-                        datetime.combine(date, time(hour=hour))
-                    )
-                    end = start + timedelta(minutes=duration)
-                    _, was_created = TimeSlot.objects.get_or_create(
-                        lawyer=lawyer,
-                        service=service,
-                        start_time=start,
-                        end_time=end,
-                        defaults={'is_booked': False},
-                    )
-                    created += int(was_created)
+                start = timezone.make_aware(
+                    datetime.combine(date, time(hour=hour, minute=minute))
+                )
+                end = start + timedelta(minutes=service.duration_minutes)
+
+                # Никогда не создаём слот поверх уже существующего:
+                # пересечения ломают и запись, и создание новых слотов.
+                if TimeSlot.objects.filter(
+                    lawyer=lawyer, start_time__lt=end, end_time__gt=start,
+                ).exists():
+                    skipped += 1
+                    continue
+
+                _, was_created = TimeSlot.objects.get_or_create(
+                    lawyer=lawyer,
+                    service=service,
+                    start_time=start,
+                    end_time=end,
+                    defaults={'is_booked': False},
+                )
+                created += int(was_created)
         if created:
             self.stdout.write(f'Создано свободных слотов: {created}')
+        if skipped:
+            self.stdout.write(f'Пропущено пересекающихся слотов: {skipped}')
 
     def _create_demo_history(self, client, lawyer, services):
         """Одна завершённая консультация с отзывом — чтобы рейтинг был наглядным."""

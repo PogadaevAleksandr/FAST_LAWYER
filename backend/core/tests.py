@@ -464,3 +464,23 @@ class AuthTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['role'], 'lawyer')
         self.assertTrue(response.data['is_lawyer'])
+
+
+class DemoScheduleTestCase(APITestCase):
+    """Демо-расписание не должно содержать пересекающихся слотов."""
+
+    def test_demo_schedule_has_no_overlaps(self):
+        from core.management.commands.seed_demo import (
+            DEMO_SLOT_SCHEDULE, SERVICES,
+        )
+
+        durations = dict(SERVICES)
+        intervals = sorted(
+            (hour * 60 + minute, hour * 60 + minute + durations[name])
+            for hour, minute, name in DEMO_SLOT_SCHEDULE
+        )
+        for (_, end), (next_start, _) in zip(intervals, intervals[1:]):
+            self.assertLessEqual(
+                end, next_start,
+                'Слоты в DEMO_SLOT_SCHEDULE пересекаются',
+            )

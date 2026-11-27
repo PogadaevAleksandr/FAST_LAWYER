@@ -1,6 +1,15 @@
 #!/bin/sh
 set -e
 
+# Если контейнер запущен от root (обычный `docker compose up`), чиним права
+# на именованные volume и дальше работаем от непривилегированного app.
+# Это важно при обновлении существующего тома media_data, созданного ранее.
+if [ "$(id -u)" = "0" ]; then
+    mkdir -p /app/staticfiles /app/media
+    chown -R app:app /app/staticfiles /app/media
+    exec gosu app "$0" "$@"
+fi
+
 echo "Ждём PostgreSQL..."
 python - <<'PY'
 import os, time

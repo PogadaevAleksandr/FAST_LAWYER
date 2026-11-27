@@ -147,14 +147,20 @@ erDiagram
 
 ## 6. Быстрый запуск в Docker (рекомендуется)
 
-Нужен установленный Docker Desktop.
+Нужен установленный Docker Desktop (или Docker Engine + Compose v2).
 
 ```bash
 # 1. Скопировать пример окружения
 copy .env.example .env      # Windows
 # cp .env.example .env      # macOS / Linux
 
-# 2. Собрать и запустить
+# 2. Для Docker обязательно выключить DEBUG и задать свой SECRET_KEY
+#    (в .env):
+#    DEBUG=False
+#    SECRET_KEY=длинная-случайная-строка
+#    ALLOWED_HOSTS=localhost,127.0.0.1,backend
+
+# 3. Собрать и запустить
 docker compose up --build
 ```
 
@@ -163,16 +169,31 @@ docker compose up --build
 - приложение — <http://localhost:3000>
 - API — <http://localhost:8000/api/>
 - Django-админка — <http://localhost:8000/admin/>
+- health-check — <http://localhost:8000/health/>
 
-При первом старте backend сам применяет миграции, собирает статику и (если
-`SEED_DEMO=true`) создаёт демо-данные.
+При первом старте backend сам ждёт PostgreSQL, применяет миграции,
+собирает статику и (если `SEED_DEMO=true`) создаёт демо-данные. Первый
+запуск может занять до минуты — healthcheck учитывает это через
+`start_period`.
 
-Остановка:
+Полезные команды:
 
 ```bash
-docker compose down           # контейнеры
-docker compose down -v        # вместе с базой и media
+docker compose ps                 # статус и healthcheck контейнеров
+docker compose logs -f backend    # логи Django/gunicorn
+docker compose logs -f frontend   # логи nginx
+docker compose up -d --build      # пересобрать и запустить в фоне
+docker compose down               # остановить контейнеры
+docker compose down -v            # остановить и удалить базу и media
 ```
+
+Особенности конфигурации:
+
+- backend работает от непривилегированного пользователя `app`;
+- PostgreSQL и media хранятся в именованных volume (`pgdata`, `media_data`);
+- nginx проксирует `/api/`, `/admin/`, `/static/`, `/media/` на backend,
+  сжимает ответы и отдаёт security-заголовки;
+- секреты и `DEBUG=True` не должны попадать в production-окружение.
 
 ---
 
@@ -324,3 +345,7 @@ docs: README, ER-схема и сценарий демонстрации
 | Нет юристов в каталоге | администратор должен одобрить диплом |
 | Не создаётся слот | юрист не одобрен, время в прошлом или не совпадает длительность услуги |
 | Не видно скан диплома | файл лежит в `media/`; в Docker — в общем volume `media_data` |
+| `Invalid HTTP_HOST header` | добавьте домен/IP в `ALLOWED_HOSTS` в `.env` и перезапустите backend |
+| `CSRF verification failed` в админке | добавьте адрес в `CSRF_TRUSTED_ORIGINS` (например, `http://127.0.0.1:8000`) |
+| Backend unhealthy после старта | смотрите `docker compose logs backend`; первый запуск может идти до минуты |
+| Ошибка «интервал пересекается» при создании слота | выберите другое время: занятые интервалы видны в кабинете юриста. Демо-слоты старой версии можно пересоздать: `docker compose exec backend python manage.py reset_demo_slots` |

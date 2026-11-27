@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libpq5 \
+    && apt-get install -y --no-install-recommends libpq5 gosu \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -16,8 +16,13 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 RUN chmod +x /app/entrypoint.sh \
-    && mkdir -p /app/staticfiles /app/media
+    && mkdir -p /app/staticfiles /app/media \
+    && addgroup --system app \
+    && adduser --system --ingroup app app \
+    && chown -R app:app /app
 
+# Контейнер стартует от root, entrypoint чинит права на volume
+# и через gosu перезапускается от непривилегированного app.
 EXPOSE 8000
 
 ENTRYPOINT ["/app/entrypoint.sh"]

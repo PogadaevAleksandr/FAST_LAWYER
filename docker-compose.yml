@@ -1,7 +1,15 @@
+# Ограничиваем рост docker-логов, чтобы диск не заполнился за недели работы.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-urist}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
@@ -13,16 +21,21 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
+    stop_grace_period: 30s
 
   backend:
     build: ./backend
     restart: unless-stopped
+    # tini перехватывает сигналы и убирает зомби-процессы gunicorn.
+    init: true
+    logging: *default-logging
     environment:
       SECRET_KEY: ${SECRET_KEY:-change-me-in-production}
       DEBUG: ${DEBUG:-False}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://localhost}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:8000,http://127.0.0.1:8000}
       POSTGRES_DB: ${POSTGRES_DB:-urist}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
@@ -39,19 +52,30 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+      # Первый старт: миграции + collectstatic + демо-данные.
+      start_period: 60s
     ports:
       - "8000:8000"
+    stop_grace_period: 30s
 
   frontend:
     build: ./frontend
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       backend:
         condition: service_healthy
     volumes:
       - media_data:/var/www/media:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     ports:
       - "3000:80"
+    stop_grace_period: 10s
 
 volumes:
   pgdata:

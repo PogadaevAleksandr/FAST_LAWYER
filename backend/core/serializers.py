@@ -121,12 +121,19 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         if lawyer and start_time and end_time:
             overlap = TimeSlot.objects.filter(
                 lawyer=lawyer, start_time__lt=end_time, end_time__gt=start_time
-            )
+            ).select_related('service')
             if self.instance:
                 overlap = overlap.exclude(pk=self.instance.pk)
-            if overlap.exists():
+            conflict = overlap.order_by('start_time').first()
+            if conflict:
+                local_start = timezone.localtime(conflict.start_time)
+                local_end = timezone.localtime(conflict.end_time)
                 raise serializers.ValidationError({
-                    'start_time': 'Этот интервал пересекается с уже созданным слотом.'
+                    'start_time': (
+                        'Этот интервал пересекается со слотом '
+                        f'{local_start:%d.%m.%Y %H:%M}–{local_end:%H:%M} '
+                        f'(«{conflict.service.name}»). Выберите другое время.'
+                    )
                 })
         return attrs
 
