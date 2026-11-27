@@ -39,14 +39,13 @@ urist2/
 │   └── requirements.txt
 ├── frontend/
 │   ├── public/
+│   │   └── logo.png
 │   ├── src/
 │   │   ├── Api/
 │   │   │   └── index.js
-│   │   ├── assets/
 │   │   ├── components/
 │   │   │   ├── LawyerList.jsx
 │   │   │   ├── Layout.jsx
-│   │   │   ├── ProblemPage.module.css
 │   │   │   └── SlotCalendar.jsx
 │   │   ├── pages/
 │   │   │   ├── Admin.jsx
@@ -61,9 +60,7 @@ urist2/
 │   │   │   └── PrivateRoute.jsx
 │   │   ├── utils/
 │   │   │   └── formatPrice.js
-│   │   ├── App.css
 │   │   ├── App.jsx
-│   │   ├── index.css
 │   │   ├── main.jsx
 │   │   └── styles.css
 │   ├── .dockerignore
