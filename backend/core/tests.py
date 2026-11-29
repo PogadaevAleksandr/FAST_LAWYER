@@ -690,3 +690,78 @@ class DemoScheduleTestCase(APITestCase):
                 end, next_start,
                 'Слоты в DEMO_SLOT_SCHEDULE пересекаются',
             )
+
+
+class CategoryScoringTestCase(APITestCase):
+    """Скоринг слов и документов, настраиваемый в админке категорий."""
+
+    def test_keyword_entries_support_weights_and_legacy_strings(self):
+        from core.utils import keyword_entries
+
+        entries = keyword_entries([
+            {'word': 'развод', 'weight': 7},
+            'алименты',
+            {'word': 'брак', 'weight': 99},
+        ])
+
+        self.assertEqual(entries[0], ('развод', 7))
+        self.assertEqual(entries[1], ('алименты', 3))
+        # Вес ограничен диапазоном 1–10.
+        self.assertEqual(entries[2], ('брак', 10))
+
+    def test_document_score_uses_weights_and_required_flag(self):
+        from core.utils import score_documents
+
+        docs = [
+            {'name': 'Паспорт', 'weight': 5, 'required': True},
+            {'name': 'Чек', 'weight': 1, 'required': False},
+        ]
+        result = score_documents(docs, ['Паспорт'])
+
+        self.assertEqual(result['score'], 83)
+        self.assertEqual(result['matched_weight'], 5)
+        self.assertEqual(result['total_weight'], 6)
+        self.assertEqual(result['missing'], ['Чек'])
+        self.assertEqual(result['missing_required'], [])
+        self.assertTrue(result['ready'])
+
+    def test_score_documents_endpoint(self):
+        category = Category.objects.create(
+            name='Семейное право',
+            keywords=[{'word': 'развод', 'weight': 5}],
+            required_docs=[
+                {'name': 'Паспорт', 'weight': 5, 'required': True},
+                {'name': 'Свидетельство о браке', 'weight': 3, 'required': True},
+                {'name': 'Чек', 'weight': 1, 'required': False},
+            ],
+        )
+
+        response = self.client.post('/api/analyze/documents/', {
+            'category': category.id,
+            'documents': ['Паспорт', 'Чек'],
+        }, format='json')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['score'], 67)
+        self.assertEqual(
+            response.data['missing_required'], ['Свидетельство о браке'],
+        )
+        self.assertFalse(response.data['ready'])
+
+    def test_admin_parser_reads_weighted_lines(self):
+        from core.admin import parse_docs_text, parse_keywords_text
+
+        self.assertEqual(
+            parse_keywords_text('развод | 5\nалименты\n\n# комментарий'),
+            [
+                {'word': 'развод', 'weight': 5},
+                {'word': 'алименты', 'weight': 3},
+            ],
+        )
+        self.assertEqual(
+            parse_docs_text('Паспорт | 5 | обязательный\nЧек | 1 | нет'),
+            [
+                {'name': 'Паспорт', 'weight': 5, 'required': True},
+                {'name': 'Чек', 'weight': 1, 'required': False},
+            ],
+        )

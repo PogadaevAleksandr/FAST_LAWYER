@@ -9,6 +9,7 @@ from .views import (
     LawyerDetailView,
     LawyersListView,
     PriceRuleViewSet,
+    ScoreDocumentsView,
     ServiceViewSet,
     TimeSlotViewSet,
 )
@@ -23,6 +24,7 @@ router.register(r'appointments', AppointmentViewSet, basename='appointment')
 urlpatterns = [
     path('', include(router.urls)),
     path('analyze/', AnalyzeProblemView.as_view(), name='analyze_problem'),
+    path('analyze/documents/', ScoreDocumentsView.as_view(), name='score_documents'),
     path('lawyers/', LawyersListView.as_view(), name='lawyers-list'),
     path('lawyers/<int:pk>/', LawyerDetailView.as_view(), name='lawyer-detail'),
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),

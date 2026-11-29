@@ -82,6 +82,101 @@ def normalize_keywords(kw):
     return [normalize_text(k) for k in (kw or []) if str(k).strip()]
 
 
+def keyword_entries(kw):
+    """Слова скоринга с весами.
+
+    Поддерживает старый формат (строка/список строк) и новый из админки:
+    [{'word': 'развод', 'weight': 5}, ...]. Вес по умолчанию — 3.
+    """
+    if isinstance(kw, str):
+        items = [part for part in kw.split(',') if part.strip()]
+    else:
+        items = kw or []
+
+    result = []
+    for item in items:
+        if isinstance(item, dict):
+            word = item.get('word') or item.get('name') or ''
+            try:
+                weight = int(item.get('weight', SCORE_KEYWORD))
+            except (TypeError, ValueError):
+                weight = SCORE_KEYWORD
+        else:
+            word = str(item)
+            weight = SCORE_KEYWORD
+        word = normalize_text(word)
+        if word:
+            result.append((word, max(1, min(10, weight))))
+    return result
+
+
+def document_entries(docs):
+    """Чек-лист документов с весами и признаком обязательности.
+
+    Поддерживает старый формат (список строк) и новый из админки:
+    [{'name': 'Паспорт', 'weight': 5, 'required': True}, ...].
+    """
+    if isinstance(docs, str):
+        items = [part for part in docs.split(',') if part.strip()]
+    else:
+        items = docs or []
+
+    result = []
+    for item in items:
+        if isinstance(item, dict):
+            name = (item.get('name') or item.get('word') or '').strip()
+            try:
+                weight = int(item.get('weight', SCORE_KEYWORD))
+            except (TypeError, ValueError):
+                weight = SCORE_KEYWORD
+            required = bool(item.get('required', True))
+        else:
+            name = str(item).strip()
+            weight = SCORE_KEYWORD
+            required = True
+        if name:
+            result.append({
+                'name': name,
+                'weight': max(1, min(10, weight)),
+                'required': required,
+            })
+    return result
+
+
+def score_documents(docs, provided):
+    """Оценивает готовность документов по весам.
+
+    Возвращает процент готовности (взвешенный), список недостающих
+    и отдельно — недостающие обязательные документы.
+    """
+    entries = document_entries(docs)
+    provided_norm = {normalize_text(name) for name in (provided or []) if name}
+    total_weight = sum(item['weight'] for item in entries)
+    got_weight = 0
+    details, missing, missing_required = [], [], []
+
+    for item in entries:
+        is_provided = normalize_text(item['name']) in provided_norm
+        if is_provided:
+            got_weight += item['weight']
+        else:
+            missing.append(item['name'])
+            if item['required']:
+                missing_required.append(item['name'])
+        details.append({**item, 'provided': is_provided})
+
+    score = round(got_weight / total_weight * 100) if total_weight else 0
+    return {
+        'score': score,
+        'total_weight': total_weight,
+        'matched_weight': got_weight,
+        'documents': details,
+        'missing': missing,
+        'missing_required': missing_required,
+        'ready': total_weight > 0 and not missing_required,
+    }
+
+
 def find_category(categories, *roots):
     """Ищет категорию по любому из корней имени (в сегменте после «:» или «/»)."""
     for root in roots:
@@ -560,7 +655,7 @@ def _format_response(category, confidence, score=None, matched_keywords=None,
         'category': {
             'id': category['id'],
             'name': category['name'],
-            'required_docs': category.get('required_docs', []),
+            'required_docs': document_entries(category.get('required_docs', [])),
         },
         'confidence': confidence,
         'success_rate': int(category.get('base_success_rate', 0.5) * 100),
@@ -621,9 +716,9 @@ def score_categories(text, categories):
                 if hit(w, t):
                     score += SCORE_MEDIUM
                     hits.append(w)
-        for kw in normalize_keywords(cat.get('keywords')):
+        for kw, weight in keyword_entries(cat.get('keywords')):
             if kw and kw in t:
-                score += SCORE_KEYWORD
+                score += weight
                 hits.append(kw)
         if score > 0:
             scored.append((score, cat, hits))

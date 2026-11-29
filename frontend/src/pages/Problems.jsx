@@ -14,6 +14,16 @@ function PersonIcon() {
     );
 }
 
+const normalizeDocs = (docs) => (docs || []).map((doc) => (
+    typeof doc === 'string'
+        ? { name: doc, weight: 3, required: true }
+        : {
+            name: doc.name || doc.word || '',
+            weight: doc.weight ?? 3,
+            required: doc.required !== false,
+        }
+));
+
 function BriefcaseIcon() {
     return (
         <svg width="44" height="44" viewBox="0 0 24 24" fill="none"
@@ -46,6 +56,9 @@ export default function Problems() {
     const [authForm, setAuthForm] = useState({ username: '', password: '' });
     const [authError, setAuthError] = useState('');
     const [authBusy, setAuthBusy] = useState(false);
+    const [checkedDocs, setCheckedDocs] = useState({});
+    const [docScore, setDocScore] = useState(null);
+    const [docScoreBusy, setDocScoreBusy] = useState(false);
     const slotsRef = useRef(null);
 
     useEffect(() => {
@@ -119,15 +132,40 @@ export default function Problems() {
             category: {
                 id: category.id,
                 name: category.name,
-                required_docs: category.required_docs || [],
+                required_docs: normalizeDocs(category.required_docs),
             },
             message: '',
         }));
+        setCheckedDocs({});
+        setDocScore(null);
         setSelLawyer(null);
         setSelSlot(null);
         setSlots([]);
         setError('');
         fetchLawyers(category.id);
+    };
+
+    const toggleDoc = (name) => setCheckedDocs((prev) => ({
+        ...prev,
+        [name]: !prev[name],
+    }));
+
+    const handleScoreDocs = async () => {
+        const categoryId = analysis?.category?.id;
+        if (!categoryId) return;
+        const selected = normalizeDocs(analysis.category.required_docs)
+            .filter((doc) => checkedDocs[doc.name])
+            .map((doc) => doc.name);
+        setDocScoreBusy(true);
+        setError('');
+        try {
+            const result = await api.scoreDocuments(categoryId, selected);
+            setDocScore(result);
+        } catch (err) {
+            setError(err.message || 'Не удалось оценить документы.');
+        } finally {
+            setDocScoreBusy(false);
+        }
     };
 
     const runAnalyze = async (description) => {
@@ -141,7 +179,17 @@ export default function Problems() {
                 return;
             }
             setNeedAmount(false);
-            setAnalysis(data);
+            setAnalysis({
+                ...data,
+                category: data.category
+                    ? {
+                        ...data.category,
+                        required_docs: normalizeDocs(data.category.required_docs),
+                    }
+                    : data.category,
+            });
+            setCheckedDocs({});
+            setDocScore(null);
             if (data?.category?.id) {
                 await fetchLawyers(data.category.id);
             } else {
@@ -358,11 +406,60 @@ export default function Problems() {
                     {analysis.category?.required_docs?.length > 0 && (
                         <>
                             <h3 style={{ marginTop: 24 }}>Какие документы подготовить</h3>
-                            <ul>
-                                {analysis.category.required_docs.map((doc, index) => (
-                                    <li key={index}>{doc}</li>
+                            <p className="muted">
+                                Отметьте документы, которые у вас уже есть, — платформа
+                                оценит готовность с учётом важности каждого документа.
+                            </p>
+                            <ul className="doc-checklist">
+                                {normalizeDocs(analysis.category.required_docs).map((doc) => (
+                                    <li key={doc.name}>
+                                        <label>
+                                            <input
+                                                type="checkbox"
+                                                checked={Boolean(checkedDocs[doc.name])}
+                                                onChange={() => toggleDoc(doc.name)}
+                                            />
+                                            <span>{doc.name}</span>
+                                            <span className="doc-weight" title="Вес документа">
+                                                {doc.weight}
+                                            </span>
+                                            {!doc.required && (
+                                                <span className="muted">необязательный</span>
+                                            )}
+                                        </label>
+                                    </li>
                                 ))}
                             </ul>
+                            <div className="actions-row" style={{ marginTop: 10 }}>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={handleScoreDocs}
+                                    disabled={docScoreBusy}
+                                >
+                                    {docScoreBusy ? 'Считаем…' : 'Оценить готовность документов'}
+                                </button>
+                            </div>
+
+                            {docScore && (
+                                <div className="doc-score">
+                                    <strong>Готовность: {docScore.score}%</strong>
+                                    <span className="muted">
+                                        {' '}· вес {docScore.matched_weight} из {docScore.total_weight}
+                                    </span>
+                                    {docScore.missing_required?.length > 0 && (
+                                        <p className="alert alert-error">
+                                            Не хватает обязательных документов:{' '}
+                                            {docScore.missing_required.join(', ')}
+                                        </p>
+                                    )}
+                                    {docScore.ready && (
+                                        <p className="alert alert-success">
+                                            Обязательные документы собраны — можно записываться к юристу.
+                                        </p>
+                                    )}
+                                </div>
+                            )}
                         </>
                     )}
 

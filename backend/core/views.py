@@ -21,7 +21,12 @@ from .serializers import (
     ServiceSerializer,
     TimeSlotSerializer,
 )
-from .utils import analyze_problem, default_price_for_service, update_lawyer_rating
+from .utils import (
+    analyze_problem,
+    default_price_for_service,
+    score_documents,
+    update_lawyer_rating,
+)
 
 User = get_user_model()
 
@@ -668,6 +673,41 @@ class AnalyzeProblemView(APIView):
                 'Не удалось определить категорию. Опишите ситуацию подробнее '
                 'или выберите специалиста вручную.',
             )
+        return Response(result)
+
+
+class ScoreDocumentsView(APIView):
+    """Взвешенная оценка готовности документов по чек-листу категории.
+
+    Клиент отмечает, какие документы уже есть, и получает процент
+    готовности с учётом веса каждого документа из админки.
+    """
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        category_id = request.data.get('category')
+        if not category_id:
+            return Response(
+                {'category': 'Укажите категорию права.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        category = Category.objects.filter(pk=category_id).first()
+        if not category:
+            return Response(
+                {'category': 'Категория не найдена.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        provided = request.data.get('documents') or []
+        if not isinstance(provided, list):
+            return Response(
+                {'documents': 'Передайте список названий документов.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        result = score_documents(category.required_docs, provided)
+        result['category'] = {'id': category.id, 'name': category.name}
         return Response(result)
 
 

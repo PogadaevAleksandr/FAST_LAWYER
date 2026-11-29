@@ -19,70 +19,109 @@ from core.utils import update_lawyer_rating
 CATEGORIES = [
     {
         'name': 'Семейное право',
-        'keywords': ['развод', 'алименты', 'раздел имущества', 'брак', 'ребенок'],
+        'keywords': [
+            {'word': 'развод', 'weight': 5},
+            {'word': 'алименты', 'weight': 5},
+            {'word': 'раздел имущества', 'weight': 4},
+            {'word': 'брак', 'weight': 3},
+            {'word': 'ребенок', 'weight': 3},
+        ],
         'base_success_rate': 0.74,
         'required_docs': [
-            'Паспорт',
-            'Свидетельство о браке',
-            'Свидетельство о рождении детей',
-            'Справка о доходах',
+            {'name': 'Паспорт', 'weight': 5, 'required': True},
+            {'name': 'Свидетельство о браке', 'weight': 5, 'required': True},
+            {'name': 'Свидетельство о рождении детей', 'weight': 4, 'required': True},
+            {'name': 'Справка о доходах', 'weight': 3, 'required': False},
         ],
     },
     {
         'name': 'Трудовое право',
-        'keywords': ['увольнение', 'зарплата', 'работодатель', 'отпуск', 'трудовой договор'],
+        'keywords': [
+            {'word': 'увольнение', 'weight': 5},
+            {'word': 'зарплата', 'weight': 5},
+            {'word': 'работодатель', 'weight': 4},
+            {'word': 'отпуск', 'weight': 3},
+            {'word': 'трудовой договор', 'weight': 4},
+        ],
         'base_success_rate': 0.68,
         'required_docs': [
-            'Трудовой договор',
-            'Трудовая книжка',
-            'Расчётные листки',
-            'Приказ об увольнении',
+            {'name': 'Трудовой договор', 'weight': 5, 'required': True},
+            {'name': 'Трудовая книжка', 'weight': 5, 'required': True},
+            {'name': 'Расчётные листки', 'weight': 4, 'required': True},
+            {'name': 'Приказ об увольнении', 'weight': 4, 'required': False},
         ],
     },
     {
         'name': 'Жилищное право',
-        'keywords': ['квартира', 'затопили', 'жкх', 'выселение', 'ремонт', 'управляющая компания'],
+        'keywords': [
+            {'word': 'квартира', 'weight': 4},
+            {'word': 'затопили', 'weight': 5},
+            {'word': 'жкх', 'weight': 4},
+            {'word': 'выселение', 'weight': 5},
+            {'word': 'ремонт', 'weight': 3},
+            {'word': 'управляющая компания', 'weight': 3},
+        ],
         'base_success_rate': 0.61,
         'required_docs': [
-            'Выписка ЕГРН',
-            'Акт о заливе',
-            'Фотографии повреждений',
-            'Квитанции ЖКХ',
+            {'name': 'Выписка ЕГРН', 'weight': 5, 'required': True},
+            {'name': 'Акт о заливе', 'weight': 5, 'required': True},
+            {'name': 'Фотографии повреждений', 'weight': 3, 'required': False},
+            {'name': 'Квитанции ЖКХ', 'weight': 3, 'required': False},
         ],
     },
     {
         'name': 'Защита прав потребителей',
-        'keywords': ['товар', 'магазин', 'возврат', 'гарантия', 'услуга', 'брак'],
+        'keywords': [
+            {'word': 'товар', 'weight': 4},
+            {'word': 'магазин', 'weight': 4},
+            {'word': 'возврат', 'weight': 5},
+            {'word': 'гарантия', 'weight': 4},
+            {'word': 'услуга', 'weight': 3},
+            {'word': 'брак', 'weight': 3},
+        ],
         'base_success_rate': 0.79,
         'required_docs': [
-            'Чек или договор',
-            'Гарантийный талон',
-            'Претензия продавцу',
-            'Фото товара',
+            {'name': 'Чек или договор', 'weight': 5, 'required': True},
+            {'name': 'Гарантийный талон', 'weight': 4, 'required': True},
+            {'name': 'Претензия продавцу', 'weight': 3, 'required': False},
+            {'name': 'Фото товара', 'weight': 2, 'required': False},
         ],
     },
     {
         'name': 'Дорожное движение',
-        'keywords': ['дтп', 'гибдд', 'права', 'штраф', 'осаго', 'автомобиль'],
+        'keywords': [
+            {'word': 'дтп', 'weight': 5},
+            {'word': 'гибдд', 'weight': 4},
+            {'word': 'права', 'weight': 3},
+            {'word': 'штраф', 'weight': 4},
+            {'word': 'осаго', 'weight': 4},
+            {'word': 'автомобиль', 'weight': 3},
+        ],
         'base_success_rate': 0.57,
         'required_docs': [
-            'Водительское удостоверение',
-            'СТС и ПТС',
-            'Протокол ГИБДД',
-            'Полис ОСАГО',
+            {'name': 'Водительское удостоверение', 'weight': 5, 'required': True},
+            {'name': 'СТС и ПТС', 'weight': 5, 'required': True},
+            {'name': 'Протокол ГИБДД', 'weight': 5, 'required': True},
+            {'name': 'Полис ОСАГО', 'weight': 4, 'required': False},
         ],
     },
     {
         # Нужна для демонстрации скоринга: «квартира по наследству» —
         # это наследственное, а не жилищное право.
         'name': 'Наследственное право',
-        'keywords': ['наследство', 'завещание', 'наследник', 'нотариус', 'доля в наследстве'],
+        'keywords': [
+            {'word': 'наследство', 'weight': 5},
+            {'word': 'завещание', 'weight': 4},
+            {'word': 'наследник', 'weight': 5},
+            {'word': 'нотариус', 'weight': 3},
+            {'word': 'доля в наследстве', 'weight': 4},
+        ],
         'base_success_rate': 0.66,
         'required_docs': [
-            'Паспорт',
-            'Свидетельство о смерти наследодателя',
-            'Свидетельство о праве на наследство',
-            'Завещание (при наличии)',
+            {'name': 'Паспорт', 'weight': 5, 'required': True},
+            {'name': 'Свидетельство о смерти наследодателя', 'weight': 5, 'required': True},
+            {'name': 'Свидетельство о праве на наследство', 'weight': 5, 'required': True},
+            {'name': 'Завещание (при наличии)', 'weight': 2, 'required': False},
         ],
     },
 ]
@@ -163,7 +202,7 @@ class Command(BaseCommand):
     def _create_categories(self):
         result = {}
         for payload in CATEGORIES:
-            category, _ = Category.objects.get_or_create(
+            category, created = Category.objects.get_or_create(
                 name=payload['name'],
                 defaults={
                     'keywords': payload['keywords'],
@@ -171,6 +210,18 @@ class Command(BaseCommand):
                     'required_docs': payload['required_docs'],
                 },
             )
+            # Старые категории хранили слова и документы простыми строками.
+            # Один раз переводим их в формат с весами; правки администратора
+            # (уже словари) не перезаписываем.
+            legacy = all(
+                isinstance(item, str) for item in (category.keywords or [])
+            ) and all(
+                isinstance(item, str) for item in (category.required_docs or [])
+            )
+            if not created and legacy:
+                category.keywords = payload['keywords']
+                category.required_docs = payload['required_docs']
+                category.save(update_fields=['keywords', 'required_docs'])
             result[category.name] = category
         return result
 

@@ -1,16 +1,156 @@
+import re
+
+from django import forms
 from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
+
 from .models import Category, Service, PriceRule, TimeSlot, Appointment
+from .utils import document_entries, keyword_entries
+
+
+def _split_line(line):
+    return [part.strip() for part in re.split(r'\s*[|=]\s*', line, maxsplit=2)]
+
+
+def _clamp_weight(value, default=3):
+    try:
+        weight = int(value)
+    except (TypeError, ValueError):
+        weight = default
+    return max(1, min(10, weight))
+
+
+def parse_keywords_text(text):
+    """Строки «слово | вес» → [{'word': ..., 'weight': ...}] без дублей."""
+    result, seen = [], set()
+    for raw in (text or '').splitlines():
+        if not raw.strip() or raw.strip().startswith('#'):
+            continue
+        parts = _split_line(raw)
+        word = parts[0]
+        if not word or word.lower() in seen:
+            continue
+        seen.add(word.lower())
+        result.append({
+            'word': word,
+            'weight': _clamp_weight(parts[1] if len(parts) > 1 else 3),
+        })
+    return result
+
+
+def parse_docs_text(text):
+    """Строки «документ | вес | обязательный» → список словарей."""
+    result, seen = [], set()
+    for raw in (text or '').splitlines():
+        if not raw.strip() or raw.strip().startswith('#'):
+            continue
+        parts = _split_line(raw)
+        name = parts[0]
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        required = True
+        if len(parts) > 2:
+            required = parts[2].lower() not in (
+                'нет', 'no', '0', 'false', 'необязательный', '-',
+            )
+        result.append({
+            'name': name,
+            'weight': _clamp_weight(parts[1] if len(parts) > 1 else 3),
+            'required': required,
+        })
+    return result
+
+
+def format_keywords_text(items):
+    return '\n'.join(
+        f'{word} | {weight}' for word, weight in keyword_entries(items)
+    )
+
+
+def format_docs_text(items):
+    return '\n'.join(
+        f"{item['name']} | {item['weight']} | "
+        + ('обязательный' if item['required'] else 'необязательный')
+        for item in document_entries(items)
+    )
+
+
+class CategoryAdminForm(forms.ModelForm):
+    keywords_text = forms.CharField(
+        required=False,
+        label='Слова для скоринга',
+        widget=forms.Textarea(attrs={'rows': 12, 'class': 'vLargeTextField'}),
+        help_text=(
+            'Одно слово на строку в формате «слово | вес». Вес от 1 до 10: '
+            'чем важнее слово, тем больше баллов оно добавляет категории. '
+            'Пример: «развод | 5». Без веса используется 3.'
+        ),
+    )
+    required_docs_text = forms.CharField(
+        required=False,
+        label='Документы и их вес',
+        widget=forms.Textarea(attrs={'rows': 12, 'class': 'vLargeTextField'}),
+        help_text=(
+            'Один документ на строку: «документ | вес | обязательность». '
+            'Вес от 1 до 10 влияет на процент готовности. Пример: '
+            '«Паспорт | 5 | обязательный». Без веса используется 3.'
+        ),
+    )
+
+    class Meta:
+        model = Category
+        fields = ('name', 'base_success_rate')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.pk:
+            self.fields['keywords_text'].initial = format_keywords_text(
+                self.instance.keywords
+            )
+            self.fields['required_docs_text'].initial = format_docs_text(
+                self.instance.required_docs
+            )
+
+    def clean_keywords_text(self):
+        return parse_keywords_text(self.cleaned_data.get('keywords_text'))
+
+    def clean_required_docs_text(self):
+        return parse_docs_text(self.cleaned_data.get('required_docs_text'))
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.keywords = self.cleaned_data['keywords_text']
+        instance.required_docs = self.cleaned_data['required_docs_text']
+        if commit:
+            instance.save()
+        return instance
+
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
+    """Категории права: слова и документы для скоринга.
+
+    Редактор принимает строки «слово | вес» и «документ | вес | обязательность»,
+    чтобы не заполнять JSON вручную.
     """
-    Админка для категорий юристов.
-    """
-    list_display = ('name', 'base_success_rate')
+    form = CategoryAdminForm
+    list_display = (
+        'name', 'base_success_rate', 'keywords_count', 'docs_count',
+    )
     search_fields = ('name',)
     list_display_links = ('name',)
+
+    def keywords_count(self, obj):
+        return len(keyword_entries(obj.keywords))
+
+    keywords_count.short_description = 'Слов'
+
+    def docs_count(self, obj):
+        return len(document_entries(obj.required_docs))
+
+    docs_count.short_description = 'Документов'
 
 
 @admin.register(Service)

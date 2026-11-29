@@ -128,6 +128,13 @@ export const api = {
     analyzeProblem: (text) =>
         request('/analyze/', { method: 'POST', body: { text }, auth: false }),
 
+    scoreDocuments: (categoryId, documents) =>
+        request('/analyze/documents/', {
+            method: 'POST',
+            body: { category: categoryId, documents },
+            auth: false,
+        }),
+
     // --- Каталог юристов ---
     getLawyersByCategory: (categoryId) =>
         request(categoryId ? `/lawyers/?category=${categoryId}` : '/lawyers/', { auth: false })
