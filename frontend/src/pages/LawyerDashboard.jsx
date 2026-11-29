@@ -162,10 +162,11 @@ export default function LawyerDashboard() {
 
     const handleCourtComplete = (id) => {
         const draft = outcomeDrafts[id] || { outcome: 'win', document: null };
-        if (!draft.document && !window.confirm(
-            'Документ об исходе не приложен. Администратор не сможет подтвердить '
-            + 'результат, и он не попадёт в статистику. Завершить без документа?',
-        )) {
+        if (!draft.document) {
+            setError(
+                'Приложите документ об исходе дела — без него администратор '
+                + 'не подтвердит результат.',
+            );
             return;
         }
         runAction(id, async () => {

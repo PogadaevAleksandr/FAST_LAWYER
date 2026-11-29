@@ -295,7 +295,11 @@ export default function Admin() {
                                     <div className="actions-row">
                                         <button className="btn btn-success btn-sm"
                                             onClick={() => handleVerifyOutcome(item, 'approve')}
-                                            disabled={busyOutcomeId === item.id || verified}>
+                                            disabled={busyOutcomeId === item.id || verified
+                                                || !item.outcome_document_url}
+                                            title={item.outcome_document_url
+                                                ? 'Подтвердить исход по документу'
+                                                : 'Сначала нужен документ от юриста'}>
                                             Подтвердить
                                         </button>
                                         <button className="btn btn-danger btn-sm"

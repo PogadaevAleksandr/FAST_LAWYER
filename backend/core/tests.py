@@ -306,7 +306,8 @@ class MVPFlowTestCase(APITestCase):
         slots = self.client.get(f'/api/time-slots/?lawyer={self.lawyer.id}')
         self.assertEqual(slots.status_code, status.HTTP_200_OK)
 
-    def test_court_case_requires_outcome(self):
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_court_case_requires_outcome_and_document(self):
         appointment = self._create_appointment(service=self.court)
         self.client.force_authenticate(self.lawyer)
         self.client.post(f'/api/appointments/{appointment.id}/confirm/')
@@ -314,11 +315,24 @@ class MVPFlowTestCase(APITestCase):
         without_outcome = self.client.post(f'/api/appointments/{appointment.id}/complete/')
         self.assertEqual(without_outcome.status_code, status.HTTP_400_BAD_REQUEST)
 
+        without_document = self.client.post(
+            f'/api/appointments/{appointment.id}/complete/',
+            {'outcome': 'loss'}, format='json',
+        )
+        self.assertEqual(without_document.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('outcome_document', without_document.data)
+
+        document = SimpleUploadedFile(
+            'decision.pdf', b'%PDF-1.4 court decision', content_type='application/pdf',
+        )
         with_outcome = self.client.post(
-            f'/api/appointments/{appointment.id}/complete/', {'outcome': 'loss'}, format='json',
+            f'/api/appointments/{appointment.id}/complete/',
+            {'outcome': 'loss', 'outcome_document': document},
+            format='multipart',
         )
         self.assertEqual(with_outcome.status_code, status.HTTP_200_OK)
         self.assertEqual(with_outcome.data['outcome'], 'loss')
+        self.assertTrue(with_outcome.data['outcome_document_url'])
 
     def test_cancel_releases_slot_for_another_client(self):
         appointment = self._create_appointment()
@@ -528,21 +542,24 @@ class MVPFlowTestCase(APITestCase):
     # ---------- проверка исхода администратором ----------
 
     def _complete_court_appointment(self, document=None, outcome='win'):
+        if document is None:
+            document = SimpleUploadedFile(
+                'decision.pdf', b'%PDF-1.4 court decision',
+                content_type='application/pdf',
+            )
         appointment = self._create_appointment(service=self.court)
         self.client.force_authenticate(self.lawyer)
         self.client.post(f'/api/appointments/{appointment.id}/confirm/')
-        payload = {'outcome': outcome}
-        if document is not None:
-            payload['outcome_document'] = document
         response = self.client.post(
             f'/api/appointments/{appointment.id}/complete/',
-            payload,
-            format='multipart' if document is not None else 'json',
+            {'outcome': outcome, 'outcome_document': document},
+            format='multipart',
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         appointment.refresh_from_db()
         return appointment
 
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_outcome_stays_pending_until_admin_approves(self):
         """Юрист завершил судебное дело, но в статистику оно попадёт
         только после проверки администратором."""
@@ -593,6 +610,7 @@ class MVPFlowTestCase(APITestCase):
         self.assertIsNotNone(item['outcome_document_url'])
         self.assertTrue(item['outcome_document_url'].endswith('.pdf'))
 
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_admin_can_reject_outcome_with_reason(self):
         appointment = self._complete_court_appointment()
         self.client.force_authenticate(self.admin)
@@ -617,6 +635,7 @@ class MVPFlowTestCase(APITestCase):
         card = next(item for item in catalog.data if item['username'] == 'lawyer')
         self.assertEqual(card['cases_count'], 0)
 
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_only_admin_can_verify_outcome(self):
         appointment = self._complete_court_appointment()
         self.client.force_authenticate(self.lawyer)
@@ -626,6 +645,24 @@ class MVPFlowTestCase(APITestCase):
             format='json',
         )
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_admin_cannot_approve_outcome_without_document(self):
+        """Даже администратор не подтверждает победу без документа."""
+        appointment = self._complete_court_appointment()
+        appointment.outcome_document = None
+        appointment.save(update_fields=['outcome_document'])
+
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(
+            f'/api/appointments/{appointment.id}/verify-outcome/',
+            {'decision': 'approve'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        appointment.refresh_from_db()
+        self.assertFalse(appointment.outcome_verified)
 
 
 @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])

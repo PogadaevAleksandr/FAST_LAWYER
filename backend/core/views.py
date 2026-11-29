@@ -347,6 +347,17 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                             status=status.HTTP_400_BAD_REQUEST)
 
         document = request.FILES.get('outcome_document')
+        # Судебный исход подтверждается только документом: без него
+        # администратор не сможет проверить, выиграно дело или проиграно.
+        if is_court_service(instance.service) and not document and not instance.outcome_document:
+            return Response(
+                {'outcome_document': (
+                    'Приложите документ об исходе дела (решение суда, '
+                    'постановление или иной судебный акт).'
+                )},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         instance.status = 'completed'
         update_fields = ['status', 'status_history']
         if outcome:
@@ -420,6 +431,15 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         if decision not in ('approve', 'reject'):
             return Response(
                 {'decision': 'Укажите решение: approve или reject.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if decision == 'approve' and not instance.outcome_document:
+            return Response(
+                {'detail': (
+                    'Нельзя подтвердить исход без документа. '
+                    'Запросите у юриста решение суда или отклоните исход.'
+                )},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
