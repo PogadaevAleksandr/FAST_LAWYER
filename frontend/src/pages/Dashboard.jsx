@@ -33,6 +33,7 @@ export default function Dashboard() {
     const [busyId, setBusyId] = useState(null);
     const [reviewDraft, setReviewDraft] = useState({});
     const pendingProcessed = useRef(false);
+    const prevStatuses = useRef({});
 
     const load = useCallback(async () => {
         const [me, list] = await Promise.all([
@@ -41,6 +42,20 @@ export default function Dashboard() {
         ]);
         setProfile(me);
         setAppointments(list);
+
+        // Если юрист сменил статус, показываем заметный баннер,
+        // чтобы клиенту не приходилось вручную обновлять страницу.
+        const changed = list.find((item) => (
+            prevStatuses.current[item.id]
+            && prevStatuses.current[item.id] !== item.status
+        ));
+        if (changed) {
+            const label = STATUSES[changed.status]?.text || changed.status;
+            setNotice(`Статус заявки «${changed.service_name}» изменён: ${label}.`);
+        }
+        prevStatuses.current = Object.fromEntries(
+            list.map((item) => [item.id, item.status]),
+        );
     }, []);
 
     useEffect(() => {
@@ -91,13 +106,17 @@ export default function Dashboard() {
     }, [load]);
 
     const handleCancel = async (id) => {
-        if (!window.confirm('Отменить запись? Слот снова станет свободным.')) return;
+        const reason = window.prompt(
+            'Причина отмены (необязательно). Юрист увидит её в заявке:',
+            '',
+        );
+        if (reason === null) return;
         setBusyId(id);
         setError('');
         setNotice('');
         try {
-            await api.cancelAppointment(id);
-            setNotice('Запись отменена.');
+            await api.cancelAppointment(id, reason.trim());
+            setNotice('Запись отменена, слот снова свободен.');
             await load();
         } catch (err) {
             setError(err.message);
@@ -211,6 +230,40 @@ export default function Dashboard() {
                                         <Stars value={item.review.rating} />
                                         <span className="muted">{item.review.comment || 'Без комментария'}</span>
                                     </div>
+                                )}
+
+                                {item.cancellation_reason && (
+                                    <p className="alert alert-error">
+                                        Причина отмены: {item.cancellation_reason}
+                                    </p>
+                                )}
+
+                                {item.status === 'completed' && item.outcome && (
+                                    <p className="muted">
+                                        {item.outcome_confirmed_by_client
+                                            ? '✓ Исход дела подтверждён вами'
+                                            : 'Исход отмечен юристом — подтвердите его отзывом'}
+                                    </p>
+                                )}
+
+                                {item.status_history?.length > 0 && (
+                                    <details className="status-history">
+                                        <summary>История статусов</summary>
+                                        <ol>
+                                            {item.status_history.map((entry, index) => (
+                                                <li key={`${entry.at}-${index}`}>
+                                                    <span className={`status-badge ${STATUSES[entry.status]?.className || ''}`}>
+                                                        {entry.label || STATUSES[entry.status]?.text || entry.status}
+                                                    </span>
+                                                    <span className="muted">
+                                                        {' '}{fmtDateTime(entry.at)}
+                                                        {entry.by ? ` · ${entry.by}` : ''}
+                                                        {entry.reason ? ` · ${entry.reason}` : ''}
+                                                    </span>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    </details>
                                 )}
 
                                 <div className="actions-row">

@@ -64,6 +64,7 @@ class UserDetailSerializer(serializers.ModelSerializer):
     отдаваться публично.
     """
     category = CategorySerializer(read_only=True)
+    categories = CategorySerializer(many=True, read_only=True)
     diploma_reviewer = SimpleUserSerializer(read_only=True, allow_null=True)
     diploma_file = serializers.FileField(read_only=True, allow_null=True)
     avatar = serializers.FileField(read_only=True, allow_null=True)
@@ -78,7 +79,7 @@ class UserDetailSerializer(serializers.ModelSerializer):
         model = User
         fields = (
             'id', 'username', 'first_name', 'last_name', 'email', 'role', 'is_lawyer',
-            'is_verified', 'success_score', 'category', 'avatar',
+            'is_verified', 'success_score', 'category', 'categories', 'bio', 'avatar',
             'diploma_reviewer', 'diploma_status', 'diploma_file',
             'avg_rating', 'cases_count', 'reviews_count', 'win_rate', 'is_new',
         )
@@ -121,7 +122,7 @@ class PublicLawyerSerializer(UserDetailSerializer):
     class Meta(UserDetailSerializer.Meta):
         fields = (
             'id', 'username', 'first_name', 'last_name', 'role', 'is_lawyer',
-            'is_verified', 'success_score', 'category', 'avatar',
+            'is_verified', 'success_score', 'category', 'categories', 'bio', 'avatar',
             'avg_rating', 'cases_count', 'reviews_count', 'win_rate', 'is_new',
         )
         read_only_fields = fields
@@ -129,6 +130,7 @@ class PublicLawyerSerializer(UserDetailSerializer):
 
 class MeSerializer(serializers.ModelSerializer):
     category = CategorySerializer(read_only=True)
+    categories = CategorySerializer(many=True, read_only=True)
     diploma_reviewer = SimpleUserSerializer(read_only=True, allow_null=True)
     diploma_file = serializers.FileField(required=False, allow_null=True)
     avatar = serializers.FileField(required=False, allow_null=True)
@@ -139,12 +141,13 @@ class MeSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'username', 'first_name', 'last_name', 'full_name', 'email',
             'role', 'is_lawyer', 'is_staff', 'is_verified', 'success_score',
-            'category', 'avatar', 'diploma_reviewer', 'diploma_file', 'diploma_status',
+            'category', 'categories', 'bio', 'avatar',
+            'diploma_reviewer', 'diploma_file', 'diploma_status',
         )
         read_only_fields = (
             'id', 'username', 'role', 'is_lawyer', 'is_staff', 'is_verified',
-            'success_score', 'category', 'diploma_reviewer', 'diploma_status',
-            'full_name',
+            'success_score', 'category', 'categories', 'diploma_reviewer',
+            'diploma_status', 'full_name',
         )
 
     def get_full_name(self, obj):
@@ -184,11 +187,17 @@ class LawyerRegistrationSerializer(serializers.ModelSerializer):
     category = serializers.PrimaryKeyRelatedField(
         queryset=User._meta.get_field('category').related_model.objects.all()
     )
+    categories = serializers.PrimaryKeyRelatedField(
+        queryset=User._meta.get_field('categories').related_model.objects.all(),
+        many=True,
+        required=False,
+    )
     diploma_file = serializers.FileField()
 
     class Meta:
         model = User
-        fields = ('id', 'username', 'email', 'password', 'category', 'diploma_file')
+        fields = ('id', 'username', 'email', 'password', 'category', 'categories',
+                  'bio', 'diploma_file')
         read_only_fields = ('id',)
         extra_kwargs = {'email': {'required': True}}
 
@@ -207,6 +216,7 @@ class LawyerRegistrationSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         diploma_file = validated_data.pop('diploma_file')
         password = validated_data.pop('password')
+        extra_categories = validated_data.pop('categories', [])
 
         user = User(
             **validated_data,
@@ -224,6 +234,9 @@ class LawyerRegistrationSerializer(serializers.ModelSerializer):
         diploma_file.seek(0)
         user.diploma_hash = file_hash
         user.save()
+
+        # Основная категория всегда входит в набор практик.
+        user.categories.set(set(extra_categories) | {user.category})
         return user
 
 

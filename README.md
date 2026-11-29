@@ -51,6 +51,7 @@ urist2/
 │   │   │   ├── Admin.jsx
 │   │   │   ├── Dashboard.jsx
 │   │   │   ├── LawyerDashboard.jsx
+│   │   │   ├── LawyerProfile.jsx
 │   │   │   ├── LawyerRegisterPage.jsx
 │   │   │   ├── LoginPage.jsx
 │   │   │   ├── NotFound.jsx

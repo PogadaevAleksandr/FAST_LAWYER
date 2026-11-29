@@ -33,6 +33,31 @@ def is_court_service(service):
     return bool(service and COURT_SERVICE_PATTERN.search(service.name or ''))
 
 
+STATUS_LABELS = {
+    'pending': 'Ожидает',
+    'confirmed': 'Подтверждено',
+    'completed': 'Завершено',
+    'cancelled': 'Отменено',
+}
+
+
+def _history_entry(status, user, reason=''):
+    """Одна запись аудита: кто и когда сменил статус."""
+    return {
+        'status': status,
+        'label': STATUS_LABELS.get(status, status),
+        'at': timezone.now().isoformat(),
+        'by': getattr(user, 'username', '') or 'system',
+        'reason': (reason or '').strip(),
+    }
+
+
+def _append_status(appointment, status, user, reason=''):
+    history = list(appointment.status_history or [])
+    history.append(_history_entry(status, user, reason))
+    appointment.status_history = history
+
+
 class CategoryViewSet(viewsets.ModelViewSet):
     """Категории права. Чтение публичное, изменение — только админ."""
     queryset = Category.objects.all().order_by('name')
@@ -160,6 +185,11 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         except User.DoesNotExist:
             raise ValidationError({'lawyer': 'Юрист не найден или ещё не подтверждён.'})
 
+        if lawyer.id == request.user.id:
+            raise ValidationError({
+                'lawyer': 'Нельзя записаться на консультацию к самому себе.'
+            })
+
         try:
             service = Service.objects.get(id=service_id)
         except Service.DoesNotExist:
@@ -196,6 +226,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             slot=slot,
             estimated_price=estimated_price,
             predicted_success=predicted_success,
+            status_history=[_history_entry('pending', request.user)],
         )
         return Response(
             self.get_serializer(appointment).data,
@@ -223,11 +254,14 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        reason = (request.data.get('reason') or '').strip()
         instance.status = new_status
         if new_status == 'confirmed':
             instance.first_response_at = timezone.now()
         else:
+            instance.cancellation_reason = reason
             self._release_slot(instance)
+        _append_status(instance, new_status, request.user, reason)
         instance.save()
         return Response(self.get_serializer(instance).data)
 
@@ -244,7 +278,8 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             )
         instance.status = 'confirmed'
         instance.first_response_at = timezone.now()
-        instance.save(update_fields=['status', 'first_response_at'])
+        _append_status(instance, 'confirmed', request.user)
+        instance.save(update_fields=['status', 'first_response_at', 'status_history'])
         return Response(self.get_serializer(instance).data)
 
     @action(detail=True, methods=['post'])
@@ -268,10 +303,13 @@ class AppointmentViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        reason = (request.data.get('reason') or '').strip()
         with transaction.atomic():
             instance.status = 'cancelled'
+            instance.cancellation_reason = reason
             self._release_slot(instance)
-            instance.save(update_fields=['status'])
+            _append_status(instance, 'cancelled', user, reason)
+            instance.save(update_fields=['status', 'cancellation_reason', 'status_history'])
         return Response(self.get_serializer(instance).data)
 
     @action(detail=True, methods=['post'])
@@ -302,7 +340,11 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         instance.status = 'completed'
         if outcome:
             instance.outcome = outcome
-        instance.save(update_fields=['status', 'outcome'] if outcome else ['status'])
+        _append_status(instance, 'completed', request.user, outcome or '')
+        instance.save(update_fields=(
+            ['status', 'outcome', 'status_history']
+            if outcome else ['status', 'status_history']
+        ))
         update_lawyer_rating(instance.lawyer)
         return Response(self.get_serializer(instance).data)
 
@@ -345,7 +387,7 @@ class LawyersListView(APIView):
     def get(self, request):
         queryset = User.objects.filter(
             is_lawyer=True, diploma_status='approved'
-        ).select_related('category').annotate(
+        ).select_related('category').prefetch_related('categories').annotate(
             cases=Count(
                 'lawyer_appointments',
                 filter=Q(
@@ -360,7 +402,11 @@ class LawyersListView(APIView):
 
         category_id = request.query_params.get('category')
         if category_id:
-            queryset = queryset.filter(category_id=category_id)
+            # Юрист-универсал виден во всех своих категориях, а не только
+            # в основной (category).
+            queryset = queryset.filter(
+                Q(category_id=category_id) | Q(categories__id=category_id)
+            ).distinct()
 
         queryset = queryset.order_by('-success_score', '-cases')
 
@@ -387,16 +433,32 @@ class LawyersListView(APIView):
             avatar_url = None
             if lawyer.avatar:
                 avatar_url = request.build_absolute_uri(lawyer.avatar.url)
+
+            practice = list(lawyer.categories.all())
+            if lawyer.category and all(c.id != lawyer.category_id for c in practice):
+                practice.insert(0, lawyer.category)
+
+            services, seen = [], set()
+            for cat in practice:
+                for service in services_by_category.get(cat.id, []):
+                    if service['id'] not in seen:
+                        seen.add(service['id'])
+                        services.append(service)
+
             data.append({
                 'id': lawyer.id,
                 'username': lawyer.username,
                 'full_name': lawyer.get_full_name() or lawyer.username,
                 'avatar': avatar_url,
+                'bio': lawyer.bio,
                 'category': (
                     {'id': lawyer.category.id, 'name': lawyer.category.name}
                     if lawyer.category else None
                 ),
-                'services': services_by_category.get(lawyer.category_id, []),
+                'categories': [
+                    {'id': cat.id, 'name': cat.name} for cat in practice
+                ],
+                'services': services,
                 'is_new': lawyer.cases < 3,
                 'rating': round(lawyer.success_score * 100) if lawyer.cases >= 3 else None,
                 'success_score': round(lawyer.success_score, 4),
@@ -410,6 +472,70 @@ class LawyersListView(APIView):
                 'reviews_count': lawyer.reviews_count,
             })
         return Response(data)
+
+
+class LawyerDetailView(APIView):
+    """Публичный профиль юриста: специализации, статистика и отзывы."""
+    permission_classes = [AllowAny]
+
+    def get(self, request, pk):
+        lawyer = User.objects.filter(
+            is_lawyer=True, diploma_status='approved'
+        ).select_related('category').prefetch_related('categories').filter(pk=pk).first()
+        if not lawyer:
+            return Response(
+                {'detail': 'Юрист не найден или не прошёл проверку.'},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        appointments = lawyer.lawyer_appointments.filter(status='completed')
+        total = appointments.filter(outcome__isnull=False).count()
+        wins = appointments.filter(outcome='win').count()
+        losses = appointments.filter(outcome='loss').count()
+        review_items = lawyer.reviews_received.select_related('client').order_by('-created_at')
+        avg_rating = review_items.aggregate(a=Avg('rating'))['a']
+
+        practice = list(lawyer.categories.all())
+        if lawyer.category and all(c.id != lawyer.category_id for c in practice):
+            practice.insert(0, lawyer.category)
+
+        services, seen = [], set()
+        for rule in PriceRule.objects.filter(
+            category__in=[cat.id for cat in practice]
+        ).select_related('service').order_by('service__name'):
+            if rule.service_id in seen:
+                continue
+            seen.add(rule.service_id)
+            services.append({
+                'id': rule.service_id,
+                'name': rule.service.name,
+                'duration_minutes': rule.service.duration_minutes,
+                'price': str(rule.base_rate),
+            })
+
+        avatar_url = request.build_absolute_uri(lawyer.avatar.url) if lawyer.avatar else None
+        return Response({
+            'id': lawyer.id,
+            'username': lawyer.username,
+            'full_name': lawyer.get_full_name() or lawyer.username,
+            'avatar': avatar_url,
+            'bio': lawyer.bio,
+            'category': (
+                {'id': lawyer.category.id, 'name': lawyer.category.name}
+                if lawyer.category else None
+            ),
+            'categories': [{'id': c.id, 'name': c.name} for c in practice],
+            'services': services,
+            'is_new': total < 3,
+            'success_score': round(lawyer.success_score, 4),
+            'win_rate': round(wins / total * 100) if total else None,
+            'wins_count': wins,
+            'losses_count': losses,
+            'cases_count': total,
+            'avg_rating': round(avg_rating, 1) if avg_rating else None,
+            'reviews_count': review_items.count(),
+            'reviews': ReviewSerializer(review_items[:20], many=True).data,
+        })
 
 
 class AnalyzeProblemView(APIView):

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 
 const initials = (name) => (name || '?')
     .split(/\s+/)
@@ -37,8 +38,12 @@ export default function LawyerList({ lawyers, onSelect }) {
                                 </div>
                             </div>
 
-                            {lawyer.category?.name && (
-                                <p className="meta">{lawyer.category.name}</p>
+                            {(lawyer.categories?.length || lawyer.category?.name) && (
+                                <p className="meta">
+                                    {lawyer.categories?.length
+                                        ? lawyer.categories.map((cat) => cat.name).join(' · ')
+                                        : lawyer.category.name}
+                                </p>
                             )}
 
                             <div className="lawyer-rating">
@@ -79,9 +84,14 @@ export default function LawyerList({ lawyers, onSelect }) {
                             )}
                         </div>
 
-                        <button onClick={() => onSelect(lawyer)} className="btn btn-primary">
-                            Выбрать
-                        </button>
+                        <div className="lawyer-actions">
+                            <Link to={`/lawyers/${lawyer.id}`} className="btn btn-ghost">
+                                Профиль
+                            </Link>
+                            <button onClick={() => onSelect(lawyer)} className="btn btn-primary">
+                                Выбрать
+                            </button>
+                        </div>
                     </div>
                 );
             })}

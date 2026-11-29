@@ -6,6 +6,7 @@ from .views import (
     AnalyzeProblemView,
     AppointmentViewSet,
     CategoryViewSet,
+    LawyerDetailView,
     LawyersListView,
     PriceRuleViewSet,
     ServiceViewSet,
@@ -23,5 +24,6 @@ urlpatterns = [
     path('', include(router.urls)),
     path('analyze/', AnalyzeProblemView.as_view(), name='analyze_problem'),
     path('lawyers/', LawyersListView.as_view(), name='lawyers-list'),
+    path('lawyers/<int:pk>/', LawyerDetailView.as_view(), name='lawyer-detail'),
     path('admin/stats/', AdminStatsView.as_view(), name='admin-stats'),
 ]

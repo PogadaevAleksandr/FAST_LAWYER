@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from rest_framework import filters, generics, permissions, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -26,7 +27,9 @@ class UserViewSet(viewsets.ModelViewSet):
     - всё остальное — только администратор;
     - модерация дипломов — администратор.
     """
-    queryset = User.objects.select_related('category', 'diploma_reviewer').all()
+    queryset = User.objects.select_related(
+        'category', 'diploma_reviewer'
+    ).prefetch_related('categories').all()
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['username', 'email']
     ordering_fields = ['date_joined', 'success_score']
@@ -49,7 +52,7 @@ class UserViewSet(viewsets.ModelViewSet):
         if self.action == 'lawyers':
             return User.objects.filter(
                 is_lawyer=True, diploma_status='approved'
-            ).select_related('category')
+            ).select_related('category').prefetch_related('categories')
         return super().get_queryset()
 
     @action(detail=False, methods=['get'], permission_classes=[permissions.AllowAny])
@@ -58,7 +61,9 @@ class UserViewSet(viewsets.ModelViewSet):
         queryset = self.get_queryset()
         category_id = request.query_params.get('category')
         if category_id:
-            queryset = queryset.filter(category_id=category_id)
+            queryset = queryset.filter(
+                Q(category_id=category_id) | Q(categories__id=category_id)
+            ).distinct()
         serializer = self.get_serializer(queryset, many=True)
         return Response(serializer.data)
 

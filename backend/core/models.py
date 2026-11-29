@@ -84,6 +84,13 @@ class Appointment(models.Model):
     )
     # Клиент подтвердил исход, выставленный юристом (защита рейтинга от накрутки)
     outcome_confirmed_by_client = models.BooleanField(default=False)
+
+    # Причина отмены/отклонения — клиент видит, почему заявка закрыта.
+    cancellation_reason = models.TextField(blank=True)
+
+    # Аудит статусов: [{'status': ..., 'at': ISO, 'by': username, 'reason': ...}]
+    status_history = models.JSONField(default=list, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

@@ -334,6 +334,106 @@ class MVPFlowTestCase(APITestCase):
         response = self._book(client=self.other_client)
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
 
+    def test_lawyer_declines_pending_with_reason_and_history(self):
+        """Юрист отклоняет заявку с причиной; причина видна клиенту,
+        а в истории остаётся, кто и когда это сделал."""
+        appointment = self._create_appointment()
+
+        self.client.force_authenticate(self.lawyer)
+        response = self.client.post(
+            f'/api/appointments/{appointment.id}/cancel/',
+            {'reason': 'Нет свободного времени на этой неделе'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], 'cancelled')
+        self.assertEqual(
+            response.data['cancellation_reason'],
+            'Нет свободного времени на этой неделе',
+        )
+
+        stored = Appointment.objects.get(pk=appointment.id)
+        self.assertEqual(stored.status, 'cancelled')
+        history = stored.status_history
+        self.assertEqual(history[0]['status'], 'pending')
+        self.assertEqual(history[-1]['status'], 'cancelled')
+        self.assertEqual(history[-1]['by'], 'lawyer')
+        self.assertEqual(
+            history[-1]['reason'], 'Нет свободного времени на этой неделе',
+        )
+
+        # Слот снова свободен и доступен другому клиенту.
+        self.slot.refresh_from_db()
+        self.assertFalse(self.slot.is_booked)
+
+    def test_lawyer_profile_endpoint_is_public(self):
+        self.lawyer.bio = 'Веду семейные и трудовые споры более 10 лет.'
+        self.lawyer.save(update_fields=['bio'])
+        self.lawyer.categories.set([self.category])
+
+        response = self.client.get(f'/api/lawyers/{self.lawyer.id}/')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['username'], 'lawyer')
+        self.assertIn('10 лет', response.data['bio'])
+        self.assertEqual(
+            [item['name'] for item in response.data['categories']],
+            ['Семейное право'],
+        )
+        self.assertIn('reviews', response.data)
+
+        missing = self.client.get('/api/lawyers/999999/')
+        self.assertEqual(missing.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_lawyer_universal_visible_in_extra_category(self):
+        """Юрист с несколькими категориями находится по каждой из них."""
+        extra = Category.objects.create(
+            name='Трудовое право',
+            keywords=['зарплата'],
+            base_success_rate=0.6,
+        )
+        self.lawyer.categories.set([self.category, extra])
+
+        response = self.client.get(f'/api/lawyers/?category={extra.id}')
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        usernames = {item['username'] for item in response.data}
+        self.assertIn('lawyer', usernames)
+
+    def test_scoring_prefers_inheritance_over_housing(self):
+        """«Квартира» в наследственном споре не должна тянуть жилищное право."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 1,
+                'name': 'Наследственное право',
+                'keywords': [],
+                'base_success_rate': 0.6,
+                'required_docs': [],
+            },
+            {
+                'id': 2,
+                'name': 'Жилищное право',
+                'keywords': [],
+                'base_success_rate': 0.6,
+                'required_docs': [],
+            },
+            {
+                'id': 3,
+                'name': 'Гражданское право:Общие споры',
+                'keywords': [],
+                'base_success_rate': 0.5,
+                'required_docs': [],
+            },
+        ]
+
+        result = analyze_problem(
+            'квартира досталась по наследству, нужно вступить в права', categories,
+        )
+
+        self.assertEqual(result['category']['id'], 1)
+
     # ---------- права доступа ----------
 
     def test_client_cannot_create_slot_or_confirm(self):

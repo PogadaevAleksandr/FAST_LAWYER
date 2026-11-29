@@ -72,6 +72,19 @@ CATEGORIES = [
             'Полис ОСАГО',
         ],
     },
+    {
+        # Нужна для демонстрации скоринга: «квартира по наследству» —
+        # это наследственное, а не жилищное право.
+        'name': 'Наследственное право',
+        'keywords': ['наследство', 'завещание', 'наследник', 'нотариус', 'доля в наследстве'],
+        'base_success_rate': 0.66,
+        'required_docs': [
+            'Паспорт',
+            'Свидетельство о смерти наследодателя',
+            'Свидетельство о праве на наследство',
+            'Завещание (при наличии)',
+        ],
+    },
 ]
 
 SERVICES = [
@@ -98,6 +111,7 @@ PRICE_MATRIX = {
     'Жилищное право': ['1400', '3800', '13000'],
     'Защита прав потребителей': ['1000', '3000', '10000'],
     'Дорожное движение': ['1200', '3200', '11000'],
+    'Наследственное право': ['1400', '3900', '13500'],
 }
 
 
@@ -118,11 +132,17 @@ class Command(BaseCommand):
             role='lawyer', is_lawyer=True, is_verified=True,
             diploma_status='approved', category=categories['Семейное право'],
         )
-        self._create_user(
+        # Юрист-универсал: демонстрирует поиск по нескольким категориям.
+        lawyer.categories.set([
+            categories['Семейное право'],
+            categories['Трудовое право'],
+        ])
+        pending_lawyer = self._create_user(
             'lawyer_new', 'new-lawyer@fastlawyer.local', 'lawyer12345',
             role='lawyer', is_lawyer=True, is_verified=False,
             diploma_status='pending', category=categories['Трудовое право'],
         )
+        pending_lawyer.categories.set([categories['Трудовое право']])
         client = self._create_user(
             'client', 'client@fastlawyer.local', 'client12345', role='client',
         )

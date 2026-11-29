@@ -27,10 +27,13 @@ export default function LawyerDashboard() {
     const [busyId, setBusyId] = useState(null);
     const [creating, setCreating] = useState(false);
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
+    const [bio, setBio] = useState('');
+    const [savingBio, setSavingBio] = useState(false);
 
     const loadData = useCallback(async () => {
         const me = await api.getProfile();
         setProfile(me);
+        setBio(me.bio || '');
         const [apps, slotList] = await Promise.all([
             api.getMyAppointments(),
             api.getMySlots(me.id),
@@ -110,12 +113,34 @@ export default function LawyerDashboard() {
         setNotice('Заявка подтверждена.');
     });
 
-    const handleCancel = (id) => {
-        if (!window.confirm('Отменить заявку? Слот снова станет свободным.')) return;
+    const handleCancel = (id, status = 'pending') => {
+        const isDecline = status === 'pending';
+        const reason = window.prompt(
+            isDecline
+                ? 'Причина отклонения заявки (клиент её увидит):'
+                : 'Причина отмены записи (клиент её увидит):',
+            '',
+        );
+        if (reason === null) return;
         runAction(id, async () => {
-            await api.cancelAppointment(id);
-            setNotice('Заявка отменена.');
+            await api.cancelAppointment(id, reason.trim());
+            setNotice(isDecline ? 'Заявка отклонена.' : 'Запись отменена.');
         });
+    };
+
+    const handleSaveBio = async () => {
+        setSavingBio(true);
+        setError('');
+        setNotice('');
+        try {
+            await api.updateProfile({ bio });
+            setNotice('Информация о себе сохранена.');
+            await loadData();
+        } catch (err) {
+            setError(err.message || 'Не удалось сохранить информацию о себе.');
+        } finally {
+            setSavingBio(false);
+        }
     };
 
     const handleComplete = (id, outcome = null) => runAction(id, async () => {
@@ -200,6 +225,19 @@ export default function LawyerDashboard() {
                     </div>
                 </div>
 
+                <p className="muted">
+                    Практика: {profile?.categories?.length
+                        ? profile.categories.map((cat) => cat.name).join(' · ')
+                        : profile?.category?.name || 'не указана'}
+                </p>
+
+                {counts.pending > 0 && approved && (
+                    <p className="alert alert-info">
+                        Требуют подтверждения: {counts.pending}. Клиенты ждут вашего ответа —
+                        подтвердите заявку или отклоните с причиной.
+                    </p>
+                )}
+
                 <div className={`panel diploma-banner ${approved ? 'diploma-approved' : 'diploma-pending'}`}>
                     <div>
                         <strong>
@@ -251,6 +289,32 @@ export default function LawyerDashboard() {
                 </div>
 
                 <section className="panel">
+                    <h2 className="section-title">О себе</h2>
+                    <p className="muted">
+                        Этот текст клиенты увидят в вашем публичном профиле.
+                    </p>
+                    <textarea
+                        className="input"
+                        rows={4}
+                        maxLength={1000}
+                        placeholder="Опыт, специализация, подход к работе…"
+                        value={bio}
+                        onChange={(e) => setBio(e.target.value)}
+                    />
+                    <div className="actions-row" style={{ marginTop: 10 }}>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleSaveBio}
+                            disabled={savingBio || bio === (profile?.bio || '')}
+                        >
+                            {savingBio ? 'Сохраняем…' : 'Сохранить'}
+                        </button>
+                        <span className="muted">{bio.length}/1000</span>
+                    </div>
+                </section>
+
+                <section className="panel">
                     <h2 className="section-title">Входящие заявки</h2>
                     {appointments.length === 0 ? (
                         <p className="muted">
@@ -293,9 +357,9 @@ export default function LawyerDashboard() {
                                                                     Подтвердить
                                                                 </button>
                                                                 <button className="btn btn-danger btn-sm"
-                                                                    onClick={() => handleCancel(item.id)}
+                                                                    onClick={() => handleCancel(item.id, 'pending')}
                                                                     disabled={busyId === item.id}>
-                                                                    Отменить
+                                                                    Отклонить
                                                                 </button>
                                                             </>
                                                         )}
@@ -321,10 +385,24 @@ export default function LawyerDashboard() {
                                                                 </button>
                                                             )
                                                         )}
+                                                        {item.status === 'confirmed' && approved && (
+                                                            <button className="btn btn-ghost btn-sm"
+                                                                onClick={() => handleCancel(item.id, 'confirmed')}
+                                                                disabled={busyId === item.id}>
+                                                                Отменить
+                                                            </button>
+                                                        )}
                                                         {item.status === 'completed' && (
                                                             <span className="muted">
                                                                 {item.outcome ? (OUTCOMES[item.outcome] || item.outcome) : 'Без исхода'}
+                                                                {item.outcome_confirmed_by_client ? ' · подтверждён клиентом' : ' · ждёт подтверждения'}
                                                                 {item.review ? ` · ★ ${item.review.rating}` : ''}
+                                                            </span>
+                                                        )}
+                                                        {item.status === 'cancelled' && (
+                                                            <span className="muted">
+                                                                Отменено
+                                                                {item.cancellation_reason ? `: ${item.cancellation_reason}` : ''}
                                                             </span>
                                                         )}
                                                         {!approved && ['pending', 'confirmed'].includes(item.status) && (

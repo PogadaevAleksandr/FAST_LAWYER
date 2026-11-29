@@ -583,3 +583,25 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
   .panel { padding: 16px; }
   .form-grid .input { min-width: 100%; }
 }
+
+/* --- ПРОФИЛЬ ЮРИСТА И ИСТОРИЯ СТАТУСОВ --- */
+.alert-info {
+  background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af;
+  border-radius: 10px; padding: 12px 14px;
+}
+.lawyer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.lawyer-actions .btn { width: auto; flex: 1; }
+.profile-card { padding: 24px; }
+.profile-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.profile-head h1 { margin: 0 0 4px; text-align: left; font-size: 26px; }
+.profile-head p { margin: 0 0 8px; text-align: left; }
+.lawyer-avatar-lg { width: 84px; height: 84px; flex: 0 0 84px; font-size: 30px; }
+.profile-bio { margin: 18px 0 0; color: var(--text); line-height: 1.6; white-space: pre-line; }
+.review-list { display: flex; flex-direction: column; gap: 14px; }
+.review-item { border-bottom: 1px dashed var(--border); padding-bottom: 12px; }
+.review-item:last-child { border-bottom: none; }
+.review-item p { margin: 6px 0 0; color: var(--text); }
+.status-history { margin-top: 12px; }
+.status-history summary { cursor: pointer; color: var(--blue); font-weight: 600; font-size: 14px; }
+.status-history ol { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.status-history li { line-height: 1.5; }

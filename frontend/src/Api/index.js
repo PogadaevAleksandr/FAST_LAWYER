@@ -133,6 +133,8 @@ export const api = {
         request(categoryId ? `/lawyers/?category=${categoryId}` : '/lawyers/', { auth: false })
             .then(listed),
 
+    getLawyer: (id) => request(`/lawyers/${id}/`, { auth: false }),
+
     // --- Слоты ---
     getSlots: (lawyerId, { serviceId, upcoming = true } = {}) => {
         const params = new URLSearchParams({ lawyer: lawyerId, is_booked: 'false' });
@@ -155,8 +157,11 @@ export const api = {
     getMyAppointments: (status) =>
         request(`/appointments/${status ? `?status=${status}` : ''}`).then(listed),
 
-    cancelAppointment: (id) =>
-        request(`/appointments/${id}/cancel/`, { method: 'POST' }),
+    cancelAppointment: (id, reason = '') =>
+        request(`/appointments/${id}/cancel/`, {
+            method: 'POST',
+            body: reason ? { reason } : {},
+        }),
 
     confirmAppointment: (id) =>
         request(`/appointments/${id}/confirm/`, { method: 'POST' }),

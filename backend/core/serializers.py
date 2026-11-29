@@ -20,7 +20,9 @@ class CategorySerializer(serializers.ModelSerializer):
         read_only_fields = ('id', 'lawyers_count')
 
     def get_lawyers_count(self, obj):
-        return obj.lawyers.filter(is_lawyer=True, diploma_status='approved').count()
+        primary = obj.lawyers.filter(is_lawyer=True, diploma_status='approved')
+        extra = obj.multi_lawyers.filter(is_lawyer=True, diploma_status='approved')
+        return (primary | extra).distinct().count()
 
     def validate_keywords(self, value):
         if isinstance(value, str):
@@ -166,16 +168,17 @@ class AppointmentSerializer(serializers.ModelSerializer):
         fields = (
             'id', 'client', 'lawyer', 'service', 'slot', 'status',
             'estimated_price', 'predicted_success', 'first_response_at', 'outcome',
-            'outcome_confirmed_by_client', 'is_court_case',
-            'created_at', 'client_username', 'lawyer_username', 'service_name',
-            'slot_start_time', 'slot_end_time', 'review',
+            'outcome_confirmed_by_client', 'is_court_case', 'cancellation_reason',
+            'status_history', 'created_at', 'client_username', 'lawyer_username',
+            'service_name', 'slot_start_time', 'slot_end_time', 'review',
         )
         read_only_fields = (
             'id', 'client', 'lawyer', 'slot', 'created_at', 'is_court_case',
             'client_username', 'lawyer_username', 'service_name',
             'slot_start_time', 'slot_end_time',
             'outcome', 'first_response_at', 'outcome_confirmed_by_client',
-            'estimated_price', 'predicted_success',
+            'estimated_price', 'predicted_success', 'cancellation_reason',
+            'status_history',
         )
 
     def get_is_court_case(self, obj):

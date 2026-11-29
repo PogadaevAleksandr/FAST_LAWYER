@@ -20,7 +20,8 @@ class User(AbstractUser):
     is_verified = models.BooleanField(default=False)
     success_score = models.FloatField(default=0.5, help_text="Индекс компетентности (Success Rate)")
 
-    # Специализация (только для юристов)
+    # Основная специализация (только для юристов). Используется для цены
+    # и прогноза успеха, но каталог ищет юриста по всем categories.
     category = models.ForeignKey(
         'core.Category',
         on_delete=models.PROTECT,
@@ -28,6 +29,17 @@ class User(AbstractUser):
         blank=True,
         related_name='lawyers'
     )
+
+    # Дополнительные специализации: юрист-универсал виден в нескольких
+    # категориях, а не только в основной.
+    categories = models.ManyToManyField(
+        'core.Category',
+        blank=True,
+        related_name='multi_lawyers',
+        verbose_name='Категории практики',
+    )
+
+    bio = models.TextField(blank=True, verbose_name='О себе')
 
     # FileField, а не ImageField: проект не требует Pillow, а фото — необязательно.
     avatar = models.FileField(upload_to='avatars/', null=True, blank=True, verbose_name="Фото профиля")

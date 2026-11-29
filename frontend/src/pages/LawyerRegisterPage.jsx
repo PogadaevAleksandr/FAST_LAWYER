@@ -9,6 +9,8 @@ export default function LawyerRegisterPage() {
         password: '',
         password2: '',
         category: '',
+        extraCategories: [],
+        bio: '',
     });
     const [categories, setCategories] = useState([]);
     const [diploma, setDiploma] = useState(null);
@@ -62,6 +64,10 @@ export default function LawyerRegisterPage() {
             fd.append('email', form.email);
             fd.append('password', form.password);
             fd.append('category', form.category);
+            form.extraCategories
+                .filter((value) => String(value) !== String(form.category))
+                .forEach((value) => fd.append('categories', value));
+            if (form.bio.trim()) fd.append('bio', form.bio.trim());
             fd.append('diploma_file', diploma);
 
             await api.registerLawyer(fd);
@@ -99,11 +105,38 @@ export default function LawyerRegisterPage() {
 
                 <select className="input" value={form.category}
                     onChange={(e) => setForm({ ...form, category: e.target.value })} required>
-                    <option value="">Выберите категорию права</option>
+                    <option value="">Основная категория права</option>
                     {categories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                 </select>
+
+                <label className="file-label">
+                    Дополнительные категории (можно несколько, Ctrl/Cmd+клик):
+                    <select
+                        className="input"
+                        multiple
+                        size={Math.min(6, Math.max(3, categories.length))}
+                        value={form.extraCategories}
+                        onChange={(e) => setForm({
+                            ...form,
+                            extraCategories: Array.from(e.target.selectedOptions, (o) => o.value),
+                        })}
+                    >
+                        {categories.map((c) => (
+                            <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                    </select>
+                </label>
+
+                <textarea
+                    className="input"
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="О себе (необязательно): опыт, подход к работе"
+                    value={form.bio}
+                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                />
 
                 <label className="file-label">
                     Скан диплома (PDF, JPG или PNG, до 5 МБ):

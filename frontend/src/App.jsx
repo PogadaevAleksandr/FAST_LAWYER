@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage';
 import Admin from './pages/Admin';
 import LawyerRegisterPage from './pages/LawyerRegisterPage';
 import LawyerDashboard from './pages/LawyerDashboard';
+import LawyerProfile from './pages/LawyerProfile';
 import RegisterClientPage from './pages/RegisterClientPage';
 import NotFound from './pages/NotFound';
 
@@ -19,6 +20,7 @@ function App() {
                 <Route path="/" element={<Problems />} />
                 <Route path="/register" element={<RegisterClientPage />} />
                 <Route path="/register-lawyer" element={<LawyerRegisterPage />} />
+                <Route path="/lawyers/:id" element={<LawyerProfile />} />
                 <Route path="/login" element={<LoginPage />} />
 
                 <Route
