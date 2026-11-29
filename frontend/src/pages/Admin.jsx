@@ -14,24 +14,35 @@ const statusClass = (status) => {
     return 'status-pending';
 };
 
+const OUTCOMES = { win: 'Выиграно', loss: 'Проиграно' };
+
+const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', {
+    day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
+}) : '—');
+
 export default function Admin() {
     const [profile, setProfile] = useState(null);
     const [stats, setStats] = useState(null);
     const [lawyers, setLawyers] = useState([]);
     const [filter, setFilter] = useState('pending');
+    const [outcomeFilter, setOutcomeFilter] = useState('pending');
+    const [outcomes, setOutcomes] = useState([]);
     const [error, setError] = useState('');
     const [notice, setNotice] = useState('');
     const [loading, setLoading] = useState(true);
     const [busyId, setBusyId] = useState(null);
+    const [busyOutcomeId, setBusyOutcomeId] = useState(null);
 
-    const load = useCallback(async (status = filter) => {
-        const [pending, statsData] = await Promise.all([
+    const load = useCallback(async (status = filter, verification = outcomeFilter) => {
+        const [pending, statsData, outcomeList] = await Promise.all([
             api.getPendingDiplomas(status),
             api.getAdminStats(),
+            api.getOutcomeReview(verification),
         ]);
         setLawyers(pending);
         setStats(statsData);
-    }, [filter]);
+        setOutcomes(outcomeList);
+    }, [filter, outcomeFilter]);
 
     useEffect(() => {
         (async () => {
@@ -63,6 +74,37 @@ export default function Admin() {
             setError(err.message);
         } finally {
             setBusyId(null);
+        }
+    };
+
+    const handleVerifyOutcome = async (item, decision) => {
+        const note = window.prompt(
+            decision === 'approve'
+                ? 'Комментарий к проверке (необязательно):'
+                : 'Причина отклонения исхода (её увидят юрист и клиент):',
+            '',
+        );
+        if (note === null) return;
+        if (decision === 'reject' && !note.trim()) {
+            setError('Укажите причину отклонения исхода.');
+            return;
+        }
+
+        setBusyOutcomeId(item.id);
+        setError('');
+        setNotice('');
+        try {
+            await api.verifyOutcome(item.id, { decision, note: note.trim() });
+            setNotice(
+                decision === 'approve'
+                    ? 'Исход подтверждён — он учтён в статистике юриста.'
+                    : 'Исход отклонён — в статистику он не попадёт.',
+            );
+            await load(filter);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setBusyOutcomeId(null);
         }
     };
 
@@ -99,7 +141,9 @@ export default function Admin() {
                 <div className="page-head">
                     <div>
                         <h1>Админ-панель</h1>
-                        <p className="muted">Модерация дипломов и сводка по платформе</p>
+                        <p className="muted">
+                            Модерация дипломов, проверка исходов дел и сводка по платформе
+                        </p>
                     </div>
                     <a className="btn btn-ghost" href="/admin/" target="_blank" rel="noreferrer">
                         Django-админка
@@ -130,6 +174,10 @@ export default function Admin() {
                         <div className="stat-card">
                             <span className="stat-value">{stats.completed_total}</span>
                             <span className="stat-label">Завершено</span>
+                        </div>
+                        <div className="stat-card">
+                            <span className="stat-value">{stats.outcomes_pending || 0}</span>
+                            <span className="stat-label">Исходов на проверке</span>
                         </div>
                         <div className="stat-card">
                             <span className="stat-value">{stats.avg_review || '—'}</span>
@@ -185,6 +233,80 @@ export default function Admin() {
                                 </div>
                             </div>
                         ))
+                    )}
+                </section>
+
+                <section className="panel">
+                    <div className="panel-head">
+                        <h2 className="section-title">Проверка исходов дел по документу</h2>
+                        <select className="input input-compact" value={outcomeFilter}
+                            onChange={(e) => setOutcomeFilter(e.target.value)}>
+                            <option value="pending">На проверке</option>
+                            <option value="approved">Подтверждённые</option>
+                            <option value="rejected">Отклонённые</option>
+                            <option value="all">Все исходы</option>
+                        </select>
+                    </div>
+                    <p className="muted">
+                        Откройте документ (решение суда, постановление и т.п.) и
+                        подтвердите или отклоните исход. В статистику юриста попадают
+                        только подтверждённые вами результаты.
+                    </p>
+
+                    {outcomes.length === 0 ? (
+                        <p className="muted">Исходов с таким статусом нет.</p>
+                    ) : (
+                        outcomes.map((item) => {
+                            const verified = Boolean(item.outcome_verified);
+                            const rejected = !verified && Boolean(item.outcome_verification_note);
+                            return (
+                                <div key={item.id} className="moderation-row">
+                                    <div>
+                                        <strong>{item.service_name}</strong>
+                                        <span className="muted">
+                                            {' · '}юрист {item.lawyer_username}
+                                            {' · '}клиент {item.client_username}
+                                        </span>
+                                        <div className="muted">
+                                            {fmtDateTime(item.slot_start_time)}
+                                            {' · '}исход:{' '}
+                                            <strong>{OUTCOMES[item.outcome] || item.outcome}</strong>
+                                            {' · '}
+                                            <span className={`status-badge ${verified
+                                                ? 'status-confirmed'
+                                                : (rejected ? 'status-cancelled' : 'status-pending')}`}>
+                                                {verified
+                                                    ? 'Подтверждён'
+                                                    : (rejected ? 'Отклонён' : 'На проверке')}
+                                            </span>
+                                            {item.outcome_verification_note && (
+                                                <> · {item.outcome_verification_note}</>
+                                            )}
+                                        </div>
+                                        {item.outcome_document_url ? (
+                                            <a href={item.outcome_document_url}
+                                                target="_blank" rel="noreferrer">
+                                                Открыть документ об исходе
+                                            </a>
+                                        ) : (
+                                            <span className="muted">Документ не приложен</span>
+                                        )}
+                                    </div>
+                                    <div className="actions-row">
+                                        <button className="btn btn-success btn-sm"
+                                            onClick={() => handleVerifyOutcome(item, 'approve')}
+                                            disabled={busyOutcomeId === item.id || verified}>
+                                            Подтвердить
+                                        </button>
+                                        <button className="btn btn-danger btn-sm"
+                                            onClick={() => handleVerifyOutcome(item, 'reject')}
+                                            disabled={busyOutcomeId === item.id || rejected}>
+                                            Отклонить
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })
                     )}
                 </section>
             </div>

@@ -260,6 +260,10 @@ class Command(BaseCommand):
             predicted_success=0.6,
             outcome='win',
             outcome_confirmed_by_client=True,
+            # Демо-исход уже проверен администратором (документ приложен).
+            outcome_verified=True,
+            outcome_verified_at=start + timedelta(days=1),
+            outcome_verification_note='Демо-решение суда проверено.',
             first_response_at=start - timedelta(hours=2),
         )
         Review.objects.create(

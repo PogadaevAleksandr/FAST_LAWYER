@@ -85,6 +85,24 @@ class Appointment(models.Model):
     # Клиент подтвердил исход, выставленный юристом (защита рейтинга от накрутки)
     outcome_confirmed_by_client = models.BooleanField(default=False)
 
+    # Документ, которым юрист подтверждает исход (решение суда и т.п.).
+    outcome_document = models.FileField(
+        upload_to='outcome_documents/', null=True, blank=True,
+        verbose_name='Документ об исходе дела',
+    )
+
+    # Проверка исхода администратором по документу. Только проверенный
+    # исход попадает в публичную статистику побед.
+    outcome_verified = models.BooleanField(
+        default=False, verbose_name='Исход проверен администратором',
+    )
+    outcome_verified_by = models.ForeignKey(
+        'accounts.User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='verified_outcomes',
+    )
+    outcome_verified_at = models.DateTimeField(null=True, blank=True)
+    outcome_verification_note = models.TextField(blank=True)
+
     # Причина отмены/отклонения — клиент видит, почему заявка закрыта.
     cancellation_reason = models.TextField(blank=True)
 

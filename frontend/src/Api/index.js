@@ -166,11 +166,21 @@ export const api = {
     confirmAppointment: (id) =>
         request(`/appointments/${id}/confirm/`, { method: 'POST' }),
 
-    completeAppointment: (id, outcome = null) =>
-        request(`/appointments/${id}/complete/`, {
+    completeAppointment: (id, outcome = null, document = null) => {
+        if (document) {
+            const formData = new FormData();
+            if (outcome) formData.append('outcome', outcome);
+            formData.append('outcome_document', document);
+            return request(`/appointments/${id}/complete/`, {
+                method: 'POST',
+                body: formData,
+            });
+        }
+        return request(`/appointments/${id}/complete/`, {
             method: 'POST',
             body: outcome ? { outcome } : {},
-        }),
+        });
+    },
 
     reviewAppointment: (id, payload) =>
         request(`/appointments/${id}/review/`, { method: 'POST', body: payload }),
@@ -183,6 +193,19 @@ export const api = {
         request(`/auth/users/${id}/verify-diploma/`, {
             method: 'POST',
             body: { status },
+        }),
+
+    getOutcomeReview: (verification = 'pending') =>
+        request(
+            verification && verification !== 'all'
+                ? `/appointments/outcome-review/?verification=${verification}`
+                : '/appointments/outcome-review/',
+        ).then(listed),
+
+    verifyOutcome: (id, payload) =>
+        request(`/appointments/${id}/verify-outcome/`, {
+            method: 'POST',
+            body: payload,
         }),
 
     getAdminStats: () => request('/admin/stats/'),

@@ -605,3 +605,11 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 .status-history summary { cursor: pointer; color: var(--blue); font-weight: 600; font-size: 14px; }
 .status-history ol { margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .status-history li { line-height: 1.5; }
+
+/* --- ПРОВЕРКА ИСХОДА ДЕЛА АДМИНИСТРАТОРОМ --- */
+.outcome-form {
+  display: flex; flex-direction: column; gap: 8px;
+  min-width: 240px; max-width: 320px;
+}
+.outcome-form .input { width: 100%; }
+.outcome-form .btn { width: 100%; }

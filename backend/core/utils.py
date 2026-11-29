@@ -785,9 +785,12 @@ def update_lawyer_rating(lawyer, prior_weight=5):
     """Пересчитывает success_score после завершения записи или нового отзыва."""
     appts = lawyer.lawyer_appointments.filter(status='completed', outcome__isnull=False)
     n = appts.count()
+    # Исход учитывается только после проверки администратором по документу.
+    # Непроверенный исход даёт нейтральные 0.5, чтобы им нельзя было накрутить
+    # рейтинг, но и нельзя было обнулить статистику до проверки.
     wins = sum(
-        1 if (a.outcome == 'win' and a.outcome_confirmed_by_client)
-        else (0.5 if not a.outcome_confirmed_by_client else 0)
+        1 if (a.outcome == 'win' and a.outcome_verified)
+        else (0.5 if not a.outcome_verified else 0)
         for a in appts
     )
     outcome_score = (wins + 0.5 * prior_weight) / (n + prior_weight)

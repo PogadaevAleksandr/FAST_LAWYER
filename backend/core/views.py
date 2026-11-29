@@ -38,7 +38,11 @@ STATUS_LABELS = {
     'confirmed': 'Подтверждено',
     'completed': 'Завершено',
     'cancelled': 'Отменено',
+    'outcome_verified': 'Исход подтверждён',
+    'outcome_rejected': 'Исход отклонён',
 }
+
+OUTCOME_LABELS = {'win': 'Выиграно', 'loss': 'Проиграно'}
 
 
 def _history_entry(status, user, reason=''):
@@ -337,14 +341,109 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return Response({'outcome': 'Для судебного дела укажите исход: win или loss.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
+        document = request.FILES.get('outcome_document')
         instance.status = 'completed'
+        update_fields = ['status', 'status_history']
         if outcome:
             instance.outcome = outcome
+            update_fields.append('outcome')
+            # Новый исход всегда требует проверки администратором.
+            instance.outcome_verified = False
+            instance.outcome_verified_by = None
+            instance.outcome_verified_at = None
+            instance.outcome_verification_note = ''
+            update_fields += [
+                'outcome_verified', 'outcome_verified_by',
+                'outcome_verified_at', 'outcome_verification_note',
+            ]
+        if document:
+            instance.outcome_document = document
+            update_fields.append('outcome_document')
         _append_status(instance, 'completed', request.user, outcome or '')
-        instance.save(update_fields=(
-            ['status', 'outcome', 'status_history']
-            if outcome else ['status', 'status_history']
-        ))
+        instance.save(update_fields=update_fields)
+        update_lawyer_rating(instance.lawyer)
+        return Response(self.get_serializer(instance).data)
+
+    @action(
+        detail=False, methods=['get'],
+        permission_classes=[permissions.IsAdminUser],
+        url_path='outcome-review',
+    )
+    def outcome_review(self, request):
+        """Исходы дел, которые администратор проверяет по документу.
+
+        Параметр ?verification=pending|approved|rejected позволяет
+        отфильтровать очередь проверки.
+        """
+        queryset = self.get_queryset().filter(
+            status='completed', outcome__isnull=False,
+        ).select_related('outcome_verified_by')
+
+        verification = request.query_params.get('verification')
+        if verification == 'pending':
+            queryset = queryset.filter(outcome_verified=False)
+        elif verification == 'approved':
+            queryset = queryset.filter(outcome_verified=True)
+        elif verification == 'rejected':
+            queryset = queryset.filter(
+                outcome_verified=False, outcome_verification_note__gt='',
+            )
+
+        serializer = self.get_serializer(queryset, many=True)
+        return Response(serializer.data)
+
+    @action(
+        detail=True, methods=['post'],
+        permission_classes=[permissions.IsAdminUser],
+        url_path='verify-outcome',
+    )
+    def verify_outcome(self, request, pk=None):
+        """Администратор проверяет исход по документу.
+
+        decision=approve — исход подтверждён и идёт в статистику;
+        decision=reject  — исход отклонён (остаётся в истории, но не считается).
+        Можно передать outcome=win|loss, если документ доказывает другой исход.
+        """
+        instance = self.get_object()
+        if instance.status != 'completed' or not instance.outcome:
+            return Response(
+                {'detail': 'Проверять можно только завершённое дело с исходом.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        decision = (request.data.get('decision') or '').strip().lower()
+        if decision not in ('approve', 'reject'):
+            return Response(
+                {'decision': 'Укажите решение: approve или reject.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        corrected = (request.data.get('outcome') or '').strip()
+        if corrected:
+            if corrected not in ('win', 'loss'):
+                return Response(
+                    {'outcome': 'Исход должен быть win или loss.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            instance.outcome = corrected
+
+        note = (request.data.get('note') or '').strip()
+        approved = decision == 'approve'
+        instance.outcome_verified = approved
+        instance.outcome_verified_by = request.user
+        instance.outcome_verified_at = timezone.now()
+        instance.outcome_verification_note = note
+        _append_status(
+            instance,
+            'outcome_verified' if approved else 'outcome_rejected',
+            request.user,
+            f"{OUTCOME_LABELS.get(instance.outcome, instance.outcome)}"
+            + (f' · {note}' if note else ''),
+        )
+        instance.save(update_fields=[
+            'outcome', 'outcome_verified', 'outcome_verified_by',
+            'outcome_verified_at', 'outcome_verification_note', 'status_history',
+        ])
         update_lawyer_rating(instance.lawyer)
         return Response(self.get_serializer(instance).data)
 
@@ -393,6 +492,7 @@ class LawyersListView(APIView):
                 filter=Q(
                     lawyer_appointments__status='completed',
                     lawyer_appointments__outcome__isnull=False,
+                    lawyer_appointments__outcome_verified=True,
                 ),
                 distinct=True,
             ),
@@ -425,10 +525,10 @@ class LawyersListView(APIView):
         data = []
         for lawyer in queryset:
             wins = lawyer.lawyer_appointments.filter(
-                status='completed', outcome='win'
+                status='completed', outcome='win', outcome_verified=True
             ).count()
             losses = lawyer.lawyer_appointments.filter(
-                status='completed', outcome='loss'
+                status='completed', outcome='loss', outcome_verified=True
             ).count()
             avatar_url = None
             if lawyer.avatar:
@@ -488,7 +588,11 @@ class LawyerDetailView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        appointments = lawyer.lawyer_appointments.filter(status='completed')
+        # В публичную статистику попадают только исходы, проверенные
+        # администратором по документу.
+        appointments = lawyer.lawyer_appointments.filter(
+            status='completed', outcome_verified=True,
+        )
         total = appointments.filter(outcome__isnull=False).count()
         wins = appointments.filter(outcome='win').count()
         losses = appointments.filter(outcome='loss').count()
@@ -588,6 +692,9 @@ class AdminStatsView(APIView):
             'appointments_total': appointments.count(),
             'appointments_by_status': by_status,
             'completed_total': completed.count(),
+            'outcomes_pending': completed.filter(
+                outcome__isnull=False, outcome_verified=False,
+            ).count(),
             'estimated_revenue': completed.aggregate(s=Sum('estimated_price'))['s'] or 0,
             'avg_review': round(
                 Review.objects.aggregate(a=Avg('rating'))['a'] or 0, 2

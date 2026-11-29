@@ -1,6 +1,8 @@
+import tempfile
 from datetime import timedelta
 from decimal import Decimal
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 from django.test import override_settings
 from django.utils import timezone
@@ -121,6 +123,7 @@ class MVPFlowTestCase(APITestCase):
                 slot=slot,
                 status='completed',
                 outcome=outcome,
+                outcome_verified=True,
                 estimated_price=Decimal('2000'),
                 predicted_success=0.6,
             )
@@ -520,6 +523,109 @@ class MVPFlowTestCase(APITestCase):
             self.client.get('/api/admin/stats/').status_code,
             status.HTTP_403_FORBIDDEN,
         )
+
+
+    # ---------- проверка исхода администратором ----------
+
+    def _complete_court_appointment(self, document=None, outcome='win'):
+        appointment = self._create_appointment(service=self.court)
+        self.client.force_authenticate(self.lawyer)
+        self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+        payload = {'outcome': outcome}
+        if document is not None:
+            payload['outcome_document'] = document
+        response = self.client.post(
+            f'/api/appointments/{appointment.id}/complete/',
+            payload,
+            format='multipart' if document is not None else 'json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        appointment.refresh_from_db()
+        return appointment
+
+    def test_outcome_stays_pending_until_admin_approves(self):
+        """Юрист завершил судебное дело, но в статистику оно попадёт
+        только после проверки администратором."""
+        appointment = self._complete_court_appointment()
+        self.assertFalse(appointment.outcome_verified)
+
+        catalog = self.client.get(f'/api/lawyers/?category={self.category.id}')
+        card = next(item for item in catalog.data if item['username'] == 'lawyer')
+        self.assertEqual(card['cases_count'], 0)
+        self.assertIsNone(card['win_rate'])
+
+        self.client.force_authenticate(self.admin)
+        review = self.client.get('/api/appointments/outcome-review/?verification=pending')
+        self.assertEqual(review.status_code, status.HTTP_200_OK)
+        self.assertIn(appointment.id, [item['id'] for item in review.data])
+
+        approve = self.client.post(
+            f'/api/appointments/{appointment.id}/verify-outcome/',
+            {'decision': 'approve', 'note': 'Решение суда проверено'},
+            format='json',
+        )
+        self.assertEqual(approve.status_code, status.HTTP_200_OK)
+        self.assertTrue(approve.data['outcome_verified'])
+        self.assertEqual(approve.data['outcome_verified_by_username'], 'admin')
+
+        appointment.refresh_from_db()
+        self.assertTrue(appointment.outcome_verified)
+        self.assertEqual(
+            appointment.status_history[-1]['status'], 'outcome_verified',
+        )
+
+        catalog = self.client.get(f'/api/lawyers/?category={self.category.id}')
+        card = next(item for item in catalog.data if item['username'] == 'lawyer')
+        self.assertEqual(card['cases_count'], 1)
+        self.assertEqual(card['win_rate'], 100)
+
+    @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
+    def test_lawyer_can_attach_outcome_document(self):
+        document = SimpleUploadedFile(
+            'decision.pdf', b'%PDF-1.4 test decision', content_type='application/pdf',
+        )
+        appointment = self._complete_court_appointment(document=document)
+
+        self.assertTrue(appointment.outcome_document)
+        self.client.force_authenticate(self.admin)
+        review = self.client.get('/api/appointments/outcome-review/?verification=pending')
+        item = next(row for row in review.data if row['id'] == appointment.id)
+        self.assertIsNotNone(item['outcome_document_url'])
+        self.assertTrue(item['outcome_document_url'].endswith('.pdf'))
+
+    def test_admin_can_reject_outcome_with_reason(self):
+        appointment = self._complete_court_appointment()
+        self.client.force_authenticate(self.admin)
+        response = self.client.post(
+            f'/api/appointments/{appointment.id}/verify-outcome/',
+            {'decision': 'reject', 'note': 'Документ не подтверждает победу'},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertFalse(response.data['outcome_verified'])
+        self.assertEqual(
+            response.data['outcome_verification_note'],
+            'Документ не подтверждает победу',
+        )
+        appointment.refresh_from_db()
+        self.assertEqual(
+            appointment.status_history[-1]['status'], 'outcome_rejected',
+        )
+
+        catalog = self.client.get(f'/api/lawyers/?category={self.category.id}')
+        card = next(item for item in catalog.data if item['username'] == 'lawyer')
+        self.assertEqual(card['cases_count'], 0)
+
+    def test_only_admin_can_verify_outcome(self):
+        appointment = self._complete_court_appointment()
+        self.client.force_authenticate(self.lawyer)
+        response = self.client.post(
+            f'/api/appointments/{appointment.id}/verify-outcome/',
+            {'decision': 'approve'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])

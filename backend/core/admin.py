@@ -56,7 +56,10 @@ class AppointmentAdmin(admin.ModelAdmin):
     ПОЛЯ 'created' УДАЛЕНЫ из list_display, ordering и list_filter.
     """
     # Удалено поле 'created', так как его нет в модели Appointment
-    list_display = ('id', 'client_link', 'lawyer_link', 'status') 
+    list_display = (
+        'id', 'client_link', 'lawyer_link', 'status',
+        'outcome', 'outcome_verified', 'outcome_document_link',
+    )
     
     search_fields = (
         'client__username', 'client__email', 
@@ -65,7 +68,7 @@ class AppointmentAdmin(admin.ModelAdmin):
     )
     
     # Удалено 'created' из фильтров
-    list_filter = ('status', 'lawyer', 'client') 
+    list_filter = ('status', 'outcome', 'outcome_verified', 'lawyer', 'client') 
     
     list_select_related = ('client', 'lawyer')
     
@@ -91,3 +94,13 @@ class AppointmentAdmin(admin.ModelAdmin):
 
     lawyer_link.short_description = 'Юрист'
     lawyer_link.admin_order_field = 'lawyer__username'
+
+    def outcome_document_link(self, obj):
+        if not obj.outcome_document:
+            return '—'
+        return format_html(
+            '<a href="{}" target="_blank" style="color: #337ab7;">Открыть документ</a>',
+            obj.outcome_document.url,
+        )
+
+    outcome_document_link.short_description = 'Документ об исходе'

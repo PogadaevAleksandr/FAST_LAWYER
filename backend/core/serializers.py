@@ -162,6 +162,10 @@ class AppointmentSerializer(serializers.ModelSerializer):
     slot_end_time = serializers.ReadOnlyField(source='slot.end_time')
     is_court_case = serializers.SerializerMethodField()
     review = ReviewSerializer(read_only=True)
+    outcome_document_url = serializers.SerializerMethodField()
+    outcome_verified_by_username = serializers.ReadOnlyField(
+        source='outcome_verified_by.username'
+    )
 
     class Meta:
         model = Appointment
@@ -171,6 +175,9 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'outcome_confirmed_by_client', 'is_court_case', 'cancellation_reason',
             'status_history', 'created_at', 'client_username', 'lawyer_username',
             'service_name', 'slot_start_time', 'slot_end_time', 'review',
+            'outcome_document', 'outcome_document_url', 'outcome_verified',
+            'outcome_verified_by', 'outcome_verified_by_username',
+            'outcome_verified_at', 'outcome_verification_note',
         )
         read_only_fields = (
             'id', 'client', 'lawyer', 'slot', 'created_at', 'is_court_case',
@@ -178,8 +185,17 @@ class AppointmentSerializer(serializers.ModelSerializer):
             'slot_start_time', 'slot_end_time',
             'outcome', 'first_response_at', 'outcome_confirmed_by_client',
             'estimated_price', 'predicted_success', 'cancellation_reason',
-            'status_history',
+            'status_history', 'outcome_document_url', 'outcome_verified',
+            'outcome_verified_by', 'outcome_verified_by_username',
+            'outcome_verified_at', 'outcome_verification_note',
         )
 
     def get_is_court_case(self, obj):
         return bool(obj.service and COURT_SERVICE_PATTERN.search(obj.service.name or ''))
+
+    def get_outcome_document_url(self, obj):
+        if not obj.outcome_document:
+            return None
+        request = self.context.get('request')
+        url = obj.outcome_document.url
+        return request.build_absolute_uri(url) if request else url

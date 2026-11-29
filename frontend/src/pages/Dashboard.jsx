@@ -240,9 +240,16 @@ export default function Dashboard() {
 
                                 {item.status === 'completed' && item.outcome && (
                                     <p className="muted">
-                                        {item.outcome_confirmed_by_client
-                                            ? '✓ Исход дела подтверждён вами'
-                                            : 'Исход отмечен юристом — подтвердите его отзывом'}
+                                        {item.outcome_verified
+                                            ? '✓ Исход проверен администратором по документу'
+                                            : (item.outcome_verification_note
+                                                ? `Исход отклонён администратором: ${item.outcome_verification_note}`
+                                                : 'Исход отмечен юристом — ждёт проверки администратором')}
+                                        {item.outcome_confirmed_by_client ? ' · вы подтвердили его отзывом' : ''}
+                                        {item.outcome_document_url && (
+                                            <> · <a href={item.outcome_document_url}
+                                                target="_blank" rel="noreferrer">документ</a></>
+                                        )}
                                     </p>
                                 )}
 

@@ -29,6 +29,7 @@ export default function LawyerDashboard() {
     const [uploadingAvatar, setUploadingAvatar] = useState(false);
     const [bio, setBio] = useState('');
     const [savingBio, setSavingBio] = useState(false);
+    const [outcomeDrafts, setOutcomeDrafts] = useState({});
 
     const loadData = useCallback(async () => {
         const me = await api.getProfile();
@@ -65,7 +66,8 @@ export default function LawyerDashboard() {
     );
 
     const winStats = useMemo(() => {
-        const decided = appointments.filter((item) => item.outcome);
+        // В статистику идут только исходы, проверенные администратором.
+        const decided = appointments.filter((item) => item.outcome && item.outcome_verified);
         const wins = decided.filter((item) => item.outcome === 'win').length;
         return {
             total: decided.length,
@@ -73,6 +75,11 @@ export default function LawyerDashboard() {
             rate: decided.length ? Math.round((wins / decided.length) * 100) : null,
         };
     }, [appointments]);
+
+    const pendingOutcomes = useMemo(
+        () => appointments.filter((item) => item.outcome && !item.outcome_verified).length,
+        [appointments],
+    );
 
     const handleAvatarUpload = async (event) => {
         const file = event.target.files?.[0];
@@ -143,10 +150,35 @@ export default function LawyerDashboard() {
         }
     };
 
-    const handleComplete = (id, outcome = null) => runAction(id, async () => {
-        await api.completeAppointment(id, outcome);
+    const handleComplete = (id) => runAction(id, async () => {
+        await api.completeAppointment(id);
         setNotice('Консультация завершена. Клиент может оставить отзыв.');
     });
+
+    const updateOutcomeDraft = (id, patch) => setOutcomeDrafts((prev) => ({
+        ...prev,
+        [id]: { outcome: 'win', ...(prev[id] || {}), ...patch },
+    }));
+
+    const handleCourtComplete = (id) => {
+        const draft = outcomeDrafts[id] || { outcome: 'win', document: null };
+        if (!draft.document && !window.confirm(
+            'Документ об исходе не приложен. Администратор не сможет подтвердить '
+            + 'результат, и он не попадёт в статистику. Завершить без документа?',
+        )) {
+            return;
+        }
+        runAction(id, async () => {
+            await api.completeAppointment(id, draft.outcome, draft.document || null);
+            setNotice(
+                'Дело завершено. Исход отправлен администратору на проверку по документу.',
+            );
+            setOutcomeDrafts((prev) => ({
+                ...prev,
+                [id]: { outcome: 'win', document: null },
+            }));
+        });
+    };
 
     const handleDeleteSlot = (slot) => {
         if (!window.confirm('Удалить свободный слот?')) return;
@@ -235,6 +267,13 @@ export default function LawyerDashboard() {
                     <p className="alert alert-info">
                         Требуют подтверждения: {counts.pending}. Клиенты ждут вашего ответа —
                         подтвердите заявку или отклоните с причиной.
+                    </p>
+                )}
+
+                {pendingOutcomes > 0 && (
+                    <p className="alert alert-info">
+                        Исходов на проверке у администратора: {pendingOutcomes}.
+                        Они появятся в статистике после проверки документа.
                     </p>
                 )}
 
@@ -365,18 +404,32 @@ export default function LawyerDashboard() {
                                                         )}
                                                         {item.status === 'confirmed' && approved && (
                                                             item.is_court_case ? (
-                                                                <>
+                                                                <div className="outcome-form">
+                                                                    <select
+                                                                        className="input input-compact"
+                                                                        value={(outcomeDrafts[item.id]?.outcome) || 'win'}
+                                                                        onChange={(e) => updateOutcomeDraft(
+                                                                            item.id, { outcome: e.target.value },
+                                                                        )}
+                                                                    >
+                                                                        <option value="win">Выиграно</option>
+                                                                        <option value="loss">Проиграно</option>
+                                                                    </select>
+                                                                    <input
+                                                                        className="input input-compact"
+                                                                        type="file"
+                                                                        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                                                        onChange={(e) => updateOutcomeDraft(
+                                                                            item.id,
+                                                                            { document: e.target.files?.[0] || null },
+                                                                        )}
+                                                                    />
                                                                     <button className="btn btn-success btn-sm"
-                                                                        onClick={() => handleComplete(item.id, 'win')}
+                                                                        onClick={() => handleCourtComplete(item.id)}
                                                                         disabled={busyId === item.id}>
-                                                                        Выиграно
+                                                                        Завершить и отправить на проверку
                                                                     </button>
-                                                                    <button className="btn btn-danger btn-sm"
-                                                                        onClick={() => handleComplete(item.id, 'loss')}
-                                                                        disabled={busyId === item.id}>
-                                                                        Проиграно
-                                                                    </button>
-                                                                </>
+                                                                </div>
                                                             ) : (
                                                                 <button className="btn btn-primary btn-sm"
                                                                     onClick={() => handleComplete(item.id)}
@@ -395,7 +448,18 @@ export default function LawyerDashboard() {
                                                         {item.status === 'completed' && (
                                                             <span className="muted">
                                                                 {item.outcome ? (OUTCOMES[item.outcome] || item.outcome) : 'Без исхода'}
-                                                                {item.outcome_confirmed_by_client ? ' · подтверждён клиентом' : ' · ждёт подтверждения'}
+                                                                {item.outcome && (
+                                                                    item.outcome_verified
+                                                                        ? ' · проверен администратором'
+                                                                        : ' · на проверке у администратора'
+                                                                )}
+                                                                {item.outcome_confirmed_by_client ? ' · клиент подтвердил' : ''}
+                                                                {item.outcome_document_url && (
+                                                                    <> · <a href={item.outcome_document_url}
+                                                                        target="_blank" rel="noreferrer">документ</a></>
+                                                                )}
+                                                                {item.outcome_verification_note
+                                                                    ? ` · ${item.outcome_verification_note}` : ''}
                                                                 {item.review ? ` · ★ ${item.review.rating}` : ''}
                                                             </span>
                                                         )}
