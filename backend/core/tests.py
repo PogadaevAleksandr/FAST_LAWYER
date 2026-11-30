@@ -334,6 +334,46 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(with_outcome.data['outcome'], 'loss')
         self.assertTrue(with_outcome.data['outcome_document_url'])
 
+    def test_slot_past_status_is_computed_on_output(self):
+        """«Просроченность» не хранится в базе — только вычисляется в API."""
+        past_start = timezone.now() - timedelta(days=1)
+        past_slot = TimeSlot.objects.create(
+            lawyer=self.lawyer, service=self.consultation,
+            start_time=past_start, end_time=past_start + timedelta(minutes=30),
+        )
+
+        detail = self.client.get(f'/api/time-slots/{past_slot.id}/')
+        self.assertEqual(detail.status_code, status.HTTP_200_OK)
+        self.assertTrue(detail.data['is_past'])
+        # В базе нет поля «просрочен» — только флаг занятости.
+        self.assertFalse(past_slot.is_booked)
+        self.assertFalse(
+            any(field.name == 'is_past' for field in TimeSlot._meta.get_fields())
+        )
+
+        future = self.client.get(f'/api/time-slots/{self.slot.id}/')
+        self.assertFalse(future.data['is_past'])
+
+    def test_past_slot_is_not_offered_and_cannot_be_booked(self):
+        past_start = timezone.now() - timedelta(days=1)
+        past_slot = TimeSlot.objects.create(
+            lawyer=self.lawyer, service=self.consultation,
+            start_time=past_start, end_time=past_start + timedelta(minutes=30),
+        )
+
+        # В список «сегодня и позже» прошедший слот не попадает.
+        upcoming = self.client.get(
+            f'/api/time-slots/?lawyer={self.lawyer.id}&upcoming=true',
+        )
+        ids = [item['id'] for item in upcoming.data['results']]
+        self.assertNotIn(past_slot.id, ids)
+        self.assertIn(self.slot.id, ids)
+
+        # И забронировать его нельзя, даже зная id.
+        response = self._book(slot=past_slot)
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('slot', response.data)
+
     def test_cancel_releases_slot_for_another_client(self):
         appointment = self._create_appointment()
 

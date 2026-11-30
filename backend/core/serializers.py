@@ -87,6 +87,8 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         return rule.base_rate if rule else default_price_for_service(obj.service)
 
     def get_is_past(self, obj):
+        # «Просроченность» не хранится в базе: она вычисляется при выдаче,
+        # поэтому статус слота всегда актуален без фоновых задач.
         return obj.end_time < timezone.now()
 
     def validate(self, attrs):

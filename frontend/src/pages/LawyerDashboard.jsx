@@ -40,7 +40,15 @@ export default function LawyerDashboard() {
             api.getMySlots(me.id),
         ]);
         setAppointments(apps);
-        setSlots(slotList);
+        // Прошедшие слоты не удаляем из базы: «просроченность» считается
+        // на сервере (is_past) и просто показывается отдельным статусом.
+        // В списке сначала идут предстоящие, затем прошедшие.
+        setSlots([...slotList].sort((a, b) => {
+            if (Boolean(a.is_past) !== Boolean(b.is_past)) {
+                return a.is_past ? 1 : -1;
+            }
+            return new Date(a.start_time) - new Date(b.start_time);
+        }));
     }, []);
 
     useEffect(() => {
@@ -501,9 +509,22 @@ export default function LawyerDashboard() {
                                         {slot.price != null && <span className="muted"> · {slot.price} ₽</span>}
                                     </div>
                                     <div className="actions-row">
-                                        <span className={`status-badge ${slot.is_booked ? 'status-confirmed' : 'status-pending'}`}>
-                                            {slot.is_booked ? 'Занят' : 'Свободен'}
+                                        <span className={`status-badge ${
+                                            slot.is_past
+                                                ? 'status-past'
+                                                : slot.is_booked
+                                                    ? 'status-confirmed'
+                                                    : 'status-pending'
+                                        }`}>
+                                            {slot.is_past
+                                                ? 'Прошёл'
+                                                : slot.is_booked
+                                                    ? 'Занят'
+                                                    : 'Свободен'}
                                         </span>
+                                        {slot.is_past && (
+                                            <span className="muted">время слота уже прошло</span>
+                                        )}
                                         {!slot.is_booked && approved && (
                                             <button className="btn btn-danger btn-sm"
                                                 onClick={() => handleDeleteSlot(slot)}
