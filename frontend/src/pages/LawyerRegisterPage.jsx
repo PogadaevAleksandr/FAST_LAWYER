@@ -144,32 +144,33 @@ export default function LawyerRegisterPage() {
                 <section className="form-section">
                     <h3 className="form-section-title">Данные аккаунта</h3>
 
-                    <div className="field">
-                        <label className="field-label" htmlFor="reg-username">
-                            Имя пользователя
-                        </label>
-                        <input
-                            id="reg-username"
-                            className="input"
-                            type="text"
-                            autoComplete="username"
-                            placeholder="Например, ivan_petrov"
-                            value={form.username}
-                            onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
-                        />
-                    </div>
-
-                    <div className="field">
-                        <label className="field-label" htmlFor="reg-email">Email</label>
-                        <input
-                            id="reg-email"
-                            className="input"
-                            type="email"
-                            autoComplete="email"
-                            placeholder="you@example.ru"
-                            value={form.email}
-                            onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
-                        />
+                    <div className="field-row">
+                        <div className="field">
+                            <label className="field-label" htmlFor="reg-username">
+                                Имя пользователя
+                            </label>
+                            <input
+                                id="reg-username"
+                                className="input"
+                                type="text"
+                                autoComplete="username"
+                                placeholder="ivan_petrov"
+                                value={form.username}
+                                onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
+                            />
+                        </div>
+                        <div className="field">
+                            <label className="field-label" htmlFor="reg-email">Email</label>
+                            <input
+                                id="reg-email"
+                                className="input"
+                                type="email"
+                                autoComplete="email"
+                                placeholder="you@example.ru"
+                                value={form.email}
+                                onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
+                            />
+                        </div>
                     </div>
 
                     <div className="field-row">
@@ -271,7 +272,7 @@ export default function LawyerRegisterPage() {
                         <textarea
                             id="reg-bio"
                             className="input"
-                            rows={4}
+                            rows={2}
                             maxLength={1000}
                             placeholder="Расскажите клиентам о своём опыте и специализации"
                             value={form.bio}

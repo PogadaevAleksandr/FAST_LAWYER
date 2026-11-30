@@ -437,54 +437,61 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 }
 
 .auth-card-wide { max-width: 520px; }
-.register-card { max-width: 640px; }
+.register-card { max-width: 560px; padding: 22px 26px; }
 .auth-subtitle { text-align: center; color: var(--muted); font-size: 14px; margin: -8px 0 18px; }
 .auth-links { text-align: center; margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 
 /* --- ФОРМА РЕГИСТРАЦИИ ЮРИСТА --- */
-.auth-head h2 { margin-bottom: 10px; }
-.auth-form { display: flex; flex-direction: column; gap: 22px; }
+.auth-head h2 { margin-bottom: 6px; font-size: 23px; }
+.register-card .auth-subtitle { margin: -2px 0 12px; font-size: 13px; line-height: 1.45; }
+.auth-form { display: flex; flex-direction: column; gap: 12px; }
 .form-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 18px;
+  gap: 9px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
 }
 .form-section:first-of-type { padding-top: 0; border-top: none; }
 .form-section-title {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: .06em;
+  letter-spacing: .05em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.field-label { display: flex; align-items: baseline; gap: 8px; font-size: 14px; font-weight: 600; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field-label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; }
 .field-optional { font-size: 12px; font-weight: 500; color: var(--muted); }
 .field-hint { font-size: 12px; color: var(--muted); }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 @media (max-width: 520px) {
   .field-row { grid-template-columns: 1fr; }
 }
+
+.register-card .input { padding: 9px 12px; font-size: 14px; border-width: 1px; }
+.register-card textarea.input { min-height: 58px; resize: vertical; }
+.register-card .extra-categories { padding: 6px 10px 8px; }
+.register-card .category-checks { gap: 5px 10px; }
+.register-card .category-check { font-size: 13px; }
 
 .file-drop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   flex-wrap: wrap;
-  padding: 14px 16px;
+  padding: 10px 12px;
   border: 1px dashed #b9d3ef;
-  border-radius: 12px;
+  border-radius: 10px;
   background: #f8fbff;
 }
 .file-drop.has-file { border-style: solid; background: #f0f7ff; }
-.file-drop-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.file-drop-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 13px; }
 .file-drop-info strong { word-break: break-word; }
 .file-input-hidden { display: none; }
-.auth-submit { width: 100%; padding: 14px; font-size: 16px; }
+.auth-submit { width: 100%; padding: 12px; font-size: 15px; }
 
 .amount-box {
   max-width: 760px; margin: 16px auto 0; background: rgba(255,255,255,.15);
