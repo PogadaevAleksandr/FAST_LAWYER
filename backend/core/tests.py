@@ -606,6 +606,10 @@ class MVPFlowTestCase(APITestCase):
         appointment = self._complete_court_appointment()
         self.assertFalse(appointment.outcome_verified)
 
+        self.lawyer.refresh_from_db()
+        # Непроверенный исход не участвует в рейтинге: остаётся нейтральный 0.5.
+        self.assertEqual(self.lawyer.success_score, 0.5)
+
         catalog = self.client.get(f'/api/lawyers/?category={self.category.id}')
         card = next(item for item in catalog.data if item['username'] == 'lawyer')
         self.assertEqual(card['cases_count'], 0)
@@ -635,6 +639,10 @@ class MVPFlowTestCase(APITestCase):
         card = next(item for item in catalog.data if item['username'] == 'lawyer')
         self.assertEqual(card['cases_count'], 1)
         self.assertEqual(card['win_rate'], 100)
+
+        self.lawyer.refresh_from_db()
+        # После подтверждения победы рейтинг уже учитывает исход.
+        self.assertGreater(self.lawyer.success_score, 0.5)
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_lawyer_can_attach_outcome_document(self):
@@ -674,6 +682,13 @@ class MVPFlowTestCase(APITestCase):
         catalog = self.client.get(f'/api/lawyers/?category={self.category.id}')
         card = next(item for item in catalog.data if item['username'] == 'lawyer')
         self.assertEqual(card['cases_count'], 0)
+
+        self.lawyer.refresh_from_db()
+        self.assertEqual(self.lawyer.success_score, 0.5)
+        self.assertEqual(
+            self.lawyer.lawyer_appointments.filter(outcome_verified=True).count(),
+            0,
+        )
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_only_admin_can_verify_outcome(self):

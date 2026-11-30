@@ -877,17 +877,18 @@ def run_self_test(categories):
 # ============================================================
 
 def update_lawyer_rating(lawyer, prior_weight=5):
-    """Пересчитывает success_score после завершения записи или нового отзыва."""
-    appts = lawyer.lawyer_appointments.filter(status='completed', outcome__isnull=False)
-    n = appts.count()
-    # Исход учитывается только после проверки администратором по документу.
-    # Непроверенный исход даёт нейтральные 0.5, чтобы им нельзя было накрутить
-    # рейтинг, но и нельзя было обнулить статистику до проверки.
-    wins = sum(
-        1 if (a.outcome == 'win' and a.outcome_verified)
-        else (0.5 if not a.outcome_verified else 0)
-        for a in appts
+    """Пересчитывает success_score после завершения записи или нового отзыва.
+
+    Сервис не подключён к судебным базам, поэтому исход дела фиксирует юрист,
+    а достоверность проверяет администратор по документу. Непроверенный или
+    отклонённый исход полностью исключается из рейтинга: он не попадает ни
+    в числитель, ни в знаменатель и не может ни поднять, ни размыть оценку.
+    """
+    appts = lawyer.lawyer_appointments.filter(
+        status='completed', outcome__isnull=False, outcome_verified=True,
     )
+    n = appts.count()
+    wins = sum(1 for a in appts if a.outcome == 'win')
     outcome_score = (wins + 0.5 * prior_weight) / (n + prior_weight)
 
     reviews = list(lawyer.reviews_received.all())

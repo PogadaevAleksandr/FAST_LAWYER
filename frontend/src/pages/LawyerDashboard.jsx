@@ -438,6 +438,11 @@ export default function LawyerDashboard() {
                                                                         disabled={busyId === item.id}>
                                                                         Завершить и отправить на проверку
                                                                     </button>
+                                                                    <span className="muted outcome-hint">
+                                                                        Приложите решение суда: исход проверит
+                                                                        администратор, и только после этого он
+                                                                        попадёт в статистику и рейтинг.
+                                                                    </span>
                                                                 </div>
                                                             ) : (
                                                                 <button className="btn btn-primary btn-sm"
