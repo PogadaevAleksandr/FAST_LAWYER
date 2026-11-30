@@ -36,6 +36,31 @@ export default function LawyerRegisterPage() {
         setError('');
     };
 
+    // Основную категорию храним в состоянии, но сам <select> оставляем
+    // неконтролируемым: если перерисовывать открытый нативный список при
+    // каждом изменении, браузер может «залипнуть» с раскрытым дропдауном.
+    const handleCategoryChange = (value) => {
+        setForm((prev) => ({
+            ...prev,
+            category: value,
+            extraCategories: prev.extraCategories.filter(
+                (item) => String(item) !== String(value),
+            ),
+        }));
+    };
+
+    const toggleExtraCategory = (value, checked) => {
+        setForm((prev) => {
+            const rest = prev.extraCategories.filter(
+                (item) => String(item) !== String(value),
+            );
+            return {
+                ...prev,
+                extraCategories: checked ? [...rest, value] : rest,
+            };
+        });
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
@@ -91,43 +116,60 @@ export default function LawyerRegisterPage() {
 
             <form onSubmit={handleSubmit}>
                 <input className="input" type="text" placeholder="Имя пользователя"
-                    value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })}
+                    value={form.username} onChange={(e) => setForm((prev) => ({ ...prev, username: e.target.value }))}
                     required />
                 <input className="input" type="email" placeholder="Email"
-                    value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    value={form.email} onChange={(e) => setForm((prev) => ({ ...prev, email: e.target.value }))}
                     required />
                 <input className="input" type="password" placeholder="Пароль (мин. 6 символов)"
-                    value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    value={form.password} onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                     required minLength={6} />
                 <input className="input" type="password" placeholder="Повторите пароль"
-                    value={form.password2} onChange={(e) => setForm({ ...form, password2: e.target.value })}
+                    value={form.password2} onChange={(e) => setForm((prev) => ({ ...prev, password2: e.target.value }))}
                     required />
 
-                <select className="input" value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })} required>
+                <select className="input" defaultValue={form.category}
+                    onChange={(e) => handleCategoryChange(e.target.value)} required>
                     <option value="">Основная категория права</option>
                     {categories.map((c) => (
                         <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
                 </select>
 
-                <label className="file-label">
-                    Дополнительные категории (можно несколько, Ctrl/Cmd+клик):
-                    <select
-                        className="input"
-                        multiple
-                        size={Math.min(6, Math.max(3, categories.length))}
-                        value={form.extraCategories}
-                        onChange={(e) => setForm({
-                            ...form,
-                            extraCategories: Array.from(e.target.selectedOptions, (o) => o.value),
-                        })}
-                    >
-                        {categories.map((c) => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
-                        ))}
-                    </select>
-                </label>
+                <fieldset className="extra-categories">
+                    <legend className="file-label">
+                        Дополнительные категории (необязательно)
+                    </legend>
+                    {categories.length === 0 ? (
+                        <p className="muted">Загружаем категории…</p>
+                    ) : (
+                        <div className="category-checks">
+                            {categories.map((c) => {
+                                const value = String(c.id);
+                                const isPrimary = value === String(form.category);
+                                return (
+                                    <label
+                                        key={c.id}
+                                        className={`category-check${isPrimary ? ' is-disabled' : ''}`}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            value={value}
+                                            checked={form.extraCategories
+                                                .some((item) => String(item) === value)}
+                                            disabled={isPrimary}
+                                            onChange={(e) => toggleExtraCategory(value, e.target.checked)}
+                                        />
+                                        <span>{c.name}</span>
+                                        {isPrimary && (
+                                            <span className="muted">основная</span>
+                                        )}
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    )}
+                </fieldset>
 
                 <textarea
                     className="input"
@@ -135,7 +177,7 @@ export default function LawyerRegisterPage() {
                     maxLength={1000}
                     placeholder="О себе (необязательно): опыт, подход к работе"
                     value={form.bio}
-                    onChange={(e) => setForm({ ...form, bio: e.target.value })}
+                    onChange={(e) => setForm((prev) => ({ ...prev, bio: e.target.value }))}
                 />
 
                 <label className="file-label">
