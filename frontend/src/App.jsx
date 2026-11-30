@@ -49,6 +49,7 @@ function App() {
                 />
 
                 {/* Старые ссылки, которые могли сохраниться в закладках */}
+                <Route path="/lawyer" element={<Navigate to="/lawyer-dashboard" replace />} />
                 <Route path="/slots/:lawyerId" element={<Navigate to="/" replace />} />
                 <Route path="/appointments" element={<Navigate to="/dashboard" replace />} />
                 <Route path="*" element={<NotFound />} />
