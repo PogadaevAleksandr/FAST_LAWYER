@@ -187,7 +187,7 @@ class Command(BaseCommand):
             '  Юрист (одобрен): lawyer / lawyer12345\n'
             '  Юрист (на проверке): lawyer_new / lawyer12345\n'
             '  Клиент: client / client12345\n'
-            'Админка Django: /admin/  |  API-статистика: /api/admin/stats/'
+            'Админка Django: /django-admin/  |  API-статистика: /api/admin/stats/'
         ))
 
     def _create_categories(self):

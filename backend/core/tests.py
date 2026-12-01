@@ -341,6 +341,7 @@ class MVPFlowTestCase(APITestCase):
         )
         self.assertEqual(early.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('наступления', str(early.data))
+        self.assertIn('встречи', str(early.data))
 
         appointment.refresh_from_db()
         self.assertEqual(appointment.status, 'confirmed')

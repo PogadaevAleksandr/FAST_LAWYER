@@ -145,7 +145,7 @@ export default function Admin() {
                             Модерация дипломов, проверка исходов дел и сводка по платформе
                         </p>
                     </div>
-                    <a className="btn btn-ghost" href="/admin/" target="_blank" rel="noreferrer">
+                    <a className="btn btn-ghost" href="/django-admin/" target="_blank" rel="noreferrer">
                         Django-админка
                     </a>
                 </div>

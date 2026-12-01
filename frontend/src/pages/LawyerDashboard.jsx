@@ -398,6 +398,8 @@ export default function LawyerDashboard() {
                                 <tbody>
                                     {appointments.map((item) => {
                                         const status = STATUSES[item.status] || { text: item.status, className: '' };
+                                        const outcomeDraft = outcomeDrafts[item.id]
+                                            || { outcome: 'win', document: null };
                                         return (
                                             <tr key={item.id}>
                                                 <td>{item.client_username}</td>
@@ -431,7 +433,7 @@ export default function LawyerDashboard() {
                                                                     <div className="outcome-form">
                                                                         <select
                                                                             className="input input-compact"
-                                                                            value={(outcomeDrafts[item.id]?.outcome) || 'win'}
+                                                                            value={outcomeDraft.outcome || 'win'}
                                                                             onChange={(e) => updateOutcomeDraft(
                                                                                 item.id, { outcome: e.target.value },
                                                                             )}
@@ -439,15 +441,39 @@ export default function LawyerDashboard() {
                                                                             <option value="win">Выиграно</option>
                                                                             <option value="loss">Проиграно</option>
                                                                         </select>
-                                                                        <input
-                                                                            className="input input-compact"
-                                                                            type="file"
-                                                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                                                                            onChange={(e) => updateOutcomeDraft(
-                                                                                item.id,
-                                                                                { document: e.target.files?.[0] || null },
+                                                                        <div className="file-picker">
+                                                                            <label className="btn btn-ghost btn-sm file-picker-btn">
+                                                                                {outcomeDraft.document ? 'Заменить файл' : 'Выбрать файл'}
+                                                                                <input
+                                                                                    className="file-input-hidden"
+                                                                                    type="file"
+                                                                                    accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                                                                    onChange={(e) => updateOutcomeDraft(
+                                                                                        item.id,
+                                                                                        { document: e.target.files?.[0] || null },
+                                                                                    )}
+                                                                                />
+                                                                            </label>
+                                                                            <span
+                                                                                className={`file-picker-name${outcomeDraft.document ? ' has-file' : ''}`}
+                                                                                title={outcomeDraft.document?.name || ''}
+                                                                            >
+                                                                                {outcomeDraft.document
+                                                                                    ? outcomeDraft.document.name
+                                                                                    : 'Файл не выбран'}
+                                                                            </span>
+                                                                            {outcomeDraft.document && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    className="btn btn-ghost btn-sm"
+                                                                                    onClick={() => updateOutcomeDraft(
+                                                                                        item.id, { document: null },
+                                                                                    )}
+                                                                                >
+                                                                                    Убрать
+                                                                                </button>
                                                                             )}
-                                                                        />
+                                                                        </div>
                                                                         <button className="btn btn-success btn-sm"
                                                                             onClick={() => handleCourtComplete(item.id)}
                                                                             disabled={busyId === item.id}>
@@ -469,7 +495,7 @@ export default function LawyerDashboard() {
                                                             ) : (
                                                                 <span className="muted">
                                                                     Завершение станет доступно после начала
-                                                                    консультации ({fmtDateTime(item.slot_start_time)}).
+                                                                    встречи ({fmtDateTime(item.slot_start_time)}).
                                                                 </span>
                                                             )
                                                         )}

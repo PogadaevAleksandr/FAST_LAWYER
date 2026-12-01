@@ -295,7 +295,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             )
         if instance.slot.start_time < timezone.now():
             return Response(
-                {'detail': 'Консультация уже началась — отмена недоступна.'},
+                {'detail': 'Встреча уже началась — отмена недоступна.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -323,13 +323,13 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Завершить можно только подтверждённую запись.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
-        # Нельзя закрыть запись до начала консультации: это защищает от
+        # Нельзя закрыть запись до начала встречи: это защищает от
         # фиктивных «завершений» и накрутки процента побед.
         if instance.slot.start_time > timezone.now():
             return Response(
                 {'detail': (
                     'Завершить запись можно только после наступления времени '
-                    'консультации. До встречи запись можно отменить.'
+                    'встречи. До встречи запись можно отменить.'
                 )},
                 status=status.HTTP_400_BAD_REQUEST,
             )

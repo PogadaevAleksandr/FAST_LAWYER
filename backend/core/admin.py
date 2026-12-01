@@ -1,8 +1,9 @@
 import re
 
 from django import forms
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 
 from .models import Category, Service, TimeSlot, Appointment
@@ -202,6 +203,60 @@ class AppointmentAdmin(admin.ModelAdmin):
     ordering = ('-id',) # Сортируем по ID как по дате создания (чем больше ID, тем новее)
     
     list_display_links = ('id', 'client_link')
+
+    actions = ('approve_outcome', 'reject_outcome')
+
+    @admin.action(description='Подтвердить исход по документу')
+    def approve_outcome(self, request, queryset):
+        """Подтверждает исход только у записей с приложенным документом."""
+        eligible = queryset.filter(
+            outcome__isnull=False, outcome_verified=False,
+        ).exclude(outcome_document='').exclude(outcome_document__isnull=True)
+        skipped = queryset.count() - eligible.count()
+        updated = eligible.update(
+            outcome_verified=True,
+            outcome_verified_by=request.user,
+            outcome_verified_at=timezone.now(),
+            outcome_verification_note='Подтверждено администратором по документу.',
+        )
+        if updated:
+            self.message_user(
+                request,
+                f'Исход подтверждён у {updated} записей. Учтён в статистике юристов.',
+                messages.SUCCESS,
+            )
+        if skipped:
+            self.message_user(
+                request,
+                f'{skipped} записей пропущено: нет исхода или документа об исходе.',
+                messages.WARNING,
+            )
+
+    @admin.action(description='Отклонить исход (не учитывать в статистике)')
+    def reject_outcome(self, request, queryset):
+        updated = queryset.filter(outcome__isnull=False).update(
+            outcome_verified=False,
+            outcome_verified_by=request.user,
+            outcome_verified_at=timezone.now(),
+            outcome_verification_note='Исход отклонён администратором.',
+        )
+        self.message_user(
+            request,
+            f'Исход отклонён у {updated} записей. В статистику он не попадёт.',
+            messages.WARNING,
+        )
+
+    def save_model(self, request, obj, form, change):
+        # Если администратор отмечает исход подтверждённым в карточке,
+        # фиксируем, кто и когда это сделал.
+        if obj.outcome_verified and not obj.outcome_verified_at:
+            obj.outcome_verified_by = request.user
+            obj.outcome_verified_at = timezone.now()
+            if not obj.outcome_verification_note:
+                obj.outcome_verification_note = (
+                    'Подтверждено администратором по документу.'
+                )
+        super().save_model(request, obj, form, change)
 
     def client_link(self, obj):
         if obj.client:

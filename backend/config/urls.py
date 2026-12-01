@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.db import connection
 from django.http import JsonResponse
 from django.urls import include, path
+from django.views.generic import RedirectView
 
 
 def health(request):
@@ -22,7 +23,11 @@ def health(request):
 
 
 urlpatterns = [
-    path('admin/', admin.site.urls),
+    # Django-админка вынесена на /django-admin/, чтобы /admin на фронтенде
+    # открывал собственную админ-панель приложения (проверка дипломов и
+    # исходов дел). Старый адрес /admin/ перенаправляем для удобства.
+    path('django-admin/', admin.site.urls),
+    path('admin/', RedirectView.as_view(url='/django-admin/', permanent=False)),
 
     # Health-check без и со слешем — удобно для docker/CI
     path('health', health, name='health'),
