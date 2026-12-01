@@ -681,6 +681,21 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 }
 .lawyer-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .lawyer-actions .btn { width: auto; flex: 1; }
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.back-link:hover { background: #eff6ff; border-color: #b9d3ef; }
+
 .profile-card { padding: 24px; }
 .profile-head { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .profile-head h1 { margin: 0 0 4px; text-align: left; font-size: 26px; }

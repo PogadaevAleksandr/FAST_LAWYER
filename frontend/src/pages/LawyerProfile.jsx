@@ -52,8 +52,8 @@ export default function LawyerProfile() {
     return (
         <div className="page-shell">
             <div className="container">
-                <p className="muted" style={{ marginBottom: 12 }}>
-                    <Link to="/">← Вернуться к поиску юриста</Link>
+                <p style={{ marginBottom: 12 }}>
+                    <Link to="/" className="back-link">← Назад к поиску юриста</Link>
                 </p>
 
                 <section className="panel profile-card">
@@ -140,13 +140,17 @@ export default function LawyerProfile() {
                     ) : (
                         <div className="empty-state">
                             <p>Отзывов пока нет — станьте первым клиентом этого юриста.</p>
-                            <Link to="/" className="btn btn-primary">Описать проблему и записаться</Link>
+                            <Link to={`/?lawyer=${lawyer.id}`} className="btn btn-primary">
+                                Записаться на консультацию
+                            </Link>
                         </div>
                     )}
                 </section>
 
                 <p style={{ marginTop: 20 }}>
-                    <Link to="/" className="btn btn-primary">Записаться на консультацию</Link>
+                    <Link to={`/?lawyer=${lawyer.id}`} className="btn btn-primary">
+                        Записаться на консультацию
+                    </Link>
                 </p>
             </div>
         </div>

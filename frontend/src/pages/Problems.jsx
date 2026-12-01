@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, auth, normalizeRole } from '../Api';
 import LawyerList from '../components/LawyerList';
 import SlotCalendar from '../components/SlotCalendar';
@@ -37,6 +37,8 @@ function BriefcaseIcon() {
 
 export default function Problems() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const deepLinkLawyerId = searchParams.get('lawyer');
     const [text, setText] = useState('');
     const [amount, setAmount] = useState('');
     const [needAmount, setNeedAmount] = useState(false);
@@ -73,6 +75,36 @@ export default function Problems() {
             setText(pendingProblem);
         }
     }, []);
+
+    // Переход из профиля юриста: /?lawyer=<id> сразу открывает его слоты,
+    // чтобы кнопка «Записаться» не выбрасывала клиента на главную.
+    useEffect(() => {
+        if (!deepLinkLawyerId) return undefined;
+        let cancelled = false;
+
+        (async () => {
+            try {
+                const profile = await api.getLawyer(deepLinkLawyerId);
+                if (cancelled) return;
+                setSelLawyer({
+                    ...profile,
+                    username: profile.full_name || profile.username,
+                });
+                setSelSlot(null);
+                setError('');
+                setTimeout(
+                    () => slotsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+                    100,
+                );
+            } catch (err) {
+                if (!cancelled) {
+                    setError(err.message || 'Не удалось открыть профиль юриста для записи.');
+                }
+            }
+        })();
+
+        return () => { cancelled = true; };
+    }, [deepLinkLawyerId]);
 
     useEffect(() => {
         if (!selLawyer) return;
@@ -490,13 +522,17 @@ export default function Problems() {
                     <h3 style={{ textAlign: 'center' }}>
                         Свободное время: {selLawyer.username}
                     </h3>
+                    <p className="muted" style={{ textAlign: 'center', marginTop: -6 }}>
+                        <Link to={`/lawyers/${selLawyer.id}`}>Вернуться в профиль юриста</Link>
+                    </p>
                     {loadingSlots ? (
                         <p style={{ textAlign: 'center' }}>Загружаем слоты…</p>
                     ) : slots.length > 0 ? (
                         <SlotCalendar slots={slots} selectedId={selSlot?.id} onSelect={setSelSlot} />
                     ) : (
                         <p style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            У юриста пока нет свободных слотов. Попробуйте другого специалиста.
+                            У юриста пока нет свободных слотов.{' '}
+                            <Link to="/">Выбрать другого специалиста</Link>.
                         </p>
                     )}
                 </section>
