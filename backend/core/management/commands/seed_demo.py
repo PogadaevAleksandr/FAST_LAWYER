@@ -12,7 +12,7 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from accounts.models import User
-from core.models import Appointment, Category, PriceRule, Review, Service, TimeSlot
+from core.models import Appointment, Category, Review, Service, TimeSlot
 from core.utils import update_lawyer_rating
 
 
@@ -127,9 +127,9 @@ CATEGORIES = [
 ]
 
 SERVICES = [
-    ('Консультация', 30),
-    ('Составление документа', 60),
-    ('Представительство в суде', 120),
+    ('Консультация', 30, '1500'),
+    ('Составление документа', 60, '4000'),
+    ('Представительство в суде', 120, '14000'),
 ]
 
 # Непересекающееся расписание демо-слотов на каждый день.
@@ -143,15 +143,7 @@ DEMO_SLOT_SCHEDULE = [
     (16, 0, 'Консультация'),               # 16:00–16:30
 ]
 
-# Цена зависит от категории права и услуги
-PRICE_MATRIX = {
-    'Семейное право': ['1500', '4000', '14000'],
-    'Трудовое право': ['1300', '3500', '12000'],
-    'Жилищное право': ['1400', '3800', '13000'],
-    'Защита прав потребителей': ['1000', '3000', '10000'],
-    'Дорожное движение': ['1200', '3200', '11000'],
-    'Наследственное право': ['1400', '3900', '13500'],
-}
+# Цена хранится прямо в услуге (Service.base_price), отдельный прайс не нужен.
 
 
 class Command(BaseCommand):
@@ -160,7 +152,6 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         categories = self._create_categories()
         services = self._create_services()
-        self._create_price_rules(categories, services)
 
         admin = self._create_user(
             'admin', 'admin@fastlawyer.local', 'admin12345',
@@ -227,21 +218,19 @@ class Command(BaseCommand):
 
     def _create_services(self):
         result = {}
-        for name, duration in SERVICES:
-            service, _ = Service.objects.get_or_create(
-                name=name, defaults={'duration_minutes': duration},
+        for name, duration, price in SERVICES:
+            service, created = Service.objects.get_or_create(
+                name=name,
+                defaults={
+                    'duration_minutes': duration,
+                    'base_price': Decimal(price),
+                },
             )
+            if not created and service.base_price != Decimal(price):
+                service.base_price = Decimal(price)
+                service.save(update_fields=['base_price'])
             result[service.name] = service
         return result
-
-    def _create_price_rules(self, categories, services):
-        for category_name, prices in PRICE_MATRIX.items():
-            for (service_name, _), price in zip(SERVICES, prices):
-                PriceRule.objects.get_or_create(
-                    category=categories[category_name],
-                    service=services[service_name],
-                    defaults={'base_rate': Decimal(price)},
-                )
 
     def _create_user(self, username, email, password, **extra):
         user, created = User.objects.get_or_create(

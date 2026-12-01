@@ -10,7 +10,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import User
-from core.models import Appointment, Category, PriceRule, Service, TimeSlot
+from core.models import Appointment, Category, Service, TimeSlot
 
 
 @override_settings(PASSWORD_HASHERS=['django.contrib.auth.hashers.MD5PasswordHasher'])
@@ -24,14 +24,13 @@ class MVPFlowTestCase(APITestCase):
             base_success_rate=0.6,
             required_docs=['Паспорт', 'Свидетельство о браке'],
         )
-        self.consultation = Service.objects.create(name='Консультация', duration_minutes=30)
+        self.consultation = Service.objects.create(
+            name='Консультация', duration_minutes=30, base_price=Decimal('2000'),
+        )
         self.court = Service.objects.create(
             name='Представительство в суде', duration_minutes=120,
+            base_price=Decimal('2000'),
         )
-        for service in (self.consultation, self.court):
-            PriceRule.objects.create(
-                category=self.category, service=service, base_rate=Decimal('2000'),
-            )
 
         self.lawyer = User.objects.create_user(
             username='lawyer', password='pass12345', email='lawyer@test.local',
@@ -290,21 +289,31 @@ class MVPFlowTestCase(APITestCase):
         )
         self.assertEqual(again.status_code, status.HTTP_400_BAD_REQUEST)
 
-    def test_booking_works_without_price_rule(self):
-        """Если админ не настроил цену, запись всё равно создаётся по фолбэку."""
-        PriceRule.objects.filter(
-            category=self.category, service=self.consultation
-        ).delete()
+    def test_booking_uses_service_base_price(self):
+        """Цена записи берётся прямо из услуги, без отдельной модели цены."""
+        self.consultation.base_price = Decimal('2500')
+        self.consultation.save(update_fields=['base_price'])
+
+        response = self._book()
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        appointment = Appointment.objects.get(pk=response.data['id'])
+        self.assertEqual(appointment.estimated_price, Decimal('2500'))
+        self.assertTrue(appointment.slot.is_booked)
+
+        slots = self.client.get(f'/api/time-slots/?lawyer={self.lawyer.id}')
+        self.assertEqual(slots.status_code, status.HTTP_200_OK)
+
+    def test_booking_falls_back_to_default_price_when_service_price_is_zero(self):
+        """Если цена услуги не заполнена, запись создаётся по фолбэку."""
+        self.consultation.base_price = Decimal('0')
+        self.consultation.save(update_fields=['base_price'])
 
         response = self._book()
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         appointment = Appointment.objects.get(pk=response.data['id'])
         self.assertEqual(appointment.estimated_price, Decimal('1500'))
-        self.assertTrue(appointment.slot.is_booked)
-
-        slots = self.client.get(f'/api/time-slots/?lawyer={self.lawyer.id}')
-        self.assertEqual(slots.status_code, status.HTTP_200_OK)
 
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_court_case_requires_outcome_and_document(self):
@@ -772,7 +781,7 @@ class DemoScheduleTestCase(APITestCase):
             DEMO_SLOT_SCHEDULE, SERVICES,
         )
 
-        durations = dict(SERVICES)
+        durations = {name: duration for name, duration, _ in SERVICES}
         intervals = sorted(
             (hour * 60 + minute, hour * 60 + minute + durations[name])
             for hour, minute, name in DEMO_SLOT_SCHEDULE

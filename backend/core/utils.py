@@ -48,8 +48,8 @@ def any_hit(words, text):
 
 from decimal import Decimal
 
-# Базовые цены по названию услуги. Нужны, если для пары
-# «категория — услуга» администратор ещё не настроил PriceRule.
+# Базовые цены по названию услуги. Нужны, если у услуги не задана
+# собственная стоимость (Service.base_price равна нулю).
 DEFAULT_PRICES = (
     ('консультац', Decimal('1500')),
     ('представительств', Decimal('8000')),
@@ -67,7 +67,7 @@ DEFAULT_SERVICE_PRICE = Decimal('2000')
 
 
 def default_price_for_service(service):
-    """Цена-фолбэк, если для специализации юриста нет PriceRule."""
+    """Цена-фолбэк, если у услуги не заполнена базовая стоимость."""
     name = (getattr(service, 'name', '') or '').lower()
     for fragment, price in DEFAULT_PRICES:
         if fragment in name:

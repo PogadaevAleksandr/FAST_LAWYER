@@ -5,7 +5,7 @@ from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import Category, Service, PriceRule, TimeSlot, Appointment
+from .models import Category, Service, TimeSlot, Appointment
 from .utils import document_entries, keyword_entries
 
 
@@ -155,25 +155,11 @@ class CategoryAdmin(admin.ModelAdmin):
 
 @admin.register(Service)
 class ServiceAdmin(admin.ModelAdmin):
-    """
-    Админка для услуг.
-    ПОЛЕ 'base_price' УДАЛЕНО из list_display, так как его нет в модели Service.
-    """
-    list_display = ('name', 'duration_minutes')
+    """Админка для услуг: цена хранится прямо в услуге."""
+    list_display = ('name', 'duration_minutes', 'base_price')
     search_fields = ('name',)
     list_display_links = ('name',)
-
-
-@admin.register(PriceRule)
-class PriceRuleAdmin(admin.ModelAdmin):
-    """
-    Админка для правил ценообразования.
-    """
-    list_display = ('category', 'service', 'base_rate')
-    search_fields = ('category__name', 'service__name')
-    list_filter = ('category', 'service')
-    list_select_related = ('category', 'service')
-    list_display_links = ('category', 'service')
+    list_editable = ('base_price',)
 
 
 @admin.register(TimeSlot)

@@ -8,7 +8,6 @@ from .views import (
     CategoryViewSet,
     LawyerDetailView,
     LawyersListView,
-    PriceRuleViewSet,
     ScoreDocumentsView,
     ServiceViewSet,
     TimeSlotViewSet,
@@ -17,7 +16,6 @@ from .views import (
 router = DefaultRouter()
 router.register(r'categories', CategoryViewSet, basename='category')
 router.register(r'services', ServiceViewSet, basename='service')
-router.register(r'price-rules', PriceRuleViewSet, basename='pricerule')
 router.register(r'time-slots', TimeSlotViewSet, basename='timeslot')
 router.register(r'appointments', AppointmentViewSet, basename='appointment')
 

@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework import serializers
 
 from accounts.serializers import SimpleUserSerializer
-from .models import Appointment, Category, PriceRule, Review, Service, TimeSlot
+from .models import Appointment, Category, Review, Service, TimeSlot
 from .utils import default_price_for_service
 
 COURT_SERVICE_PATTERN = re.compile(r'суд|представительств', re.IGNORECASE)
@@ -38,7 +38,7 @@ class CategorySerializer(serializers.ModelSerializer):
 class ServiceSerializer(serializers.ModelSerializer):
     class Meta:
         model = Service
-        fields = ('id', 'name', 'duration_minutes')
+        fields = ('id', 'name', 'duration_minutes', 'base_price')
         read_only_fields = ('id',)
 
     def validate_duration_minutes(self, value):
@@ -46,17 +46,7 @@ class ServiceSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError('Длительность услуги должна быть больше нуля.')
         return value
 
-
-class PriceRuleSerializer(serializers.ModelSerializer):
-    category_name = serializers.ReadOnlyField(source='category.name')
-    service_name = serializers.ReadOnlyField(source='service.name')
-
-    class Meta:
-        model = PriceRule
-        fields = ('id', 'category', 'service', 'base_rate', 'category_name', 'service_name')
-        read_only_fields = ('id',)
-
-    def validate_base_rate(self, value):
+    def validate_base_price(self, value):
         if value <= 0:
             raise serializers.ValidationError('Стоимость должна быть больше нуля.')
         return value
@@ -79,12 +69,7 @@ class TimeSlotSerializer(serializers.ModelSerializer):
         )
 
     def get_price(self, obj):
-        if not obj.lawyer.category_id:
-            return default_price_for_service(obj.service)
-        rule = PriceRule.objects.filter(
-            category=obj.lawyer.category, service=obj.service
-        ).first()
-        return rule.base_rate if rule else default_price_for_service(obj.service)
+        return obj.service.base_price or default_price_for_service(obj.service)
 
     def get_is_past(self, obj):
         # «Просроченность» не хранится в базе: она вычисляется при выдаче,

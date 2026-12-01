@@ -11,12 +11,11 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Appointment, Category, PriceRule, Review, Service, TimeSlot
+from .models import Appointment, Category, Review, Service, TimeSlot
 from .permissions import IsAdminOrReadOnly, IsApprovedLawyer, IsSlotOwnerOrAdmin
 from .serializers import (
     AppointmentSerializer,
     CategorySerializer,
-    PriceRuleSerializer,
     ReviewSerializer,
     ServiceSerializer,
     TimeSlotSerializer,
@@ -78,13 +77,6 @@ class ServiceViewSet(viewsets.ModelViewSet):
     """Услуги. Чтение публичное, изменение — только админ."""
     queryset = Service.objects.all().order_by('name')
     serializer_class = ServiceSerializer
-    permission_classes = [IsAdminOrReadOnly]
-
-
-class PriceRuleViewSet(viewsets.ModelViewSet):
-    """Прайс: связка «категория — услуга — стоимость». Изменяет только админ."""
-    queryset = PriceRule.objects.select_related('category', 'service').all()
-    serializer_class = PriceRuleSerializer
     permission_classes = [IsAdminOrReadOnly]
 
 
@@ -215,12 +207,7 @@ class AppointmentViewSet(viewsets.ModelViewSet):
         if slot.start_time < timezone.now():
             raise ValidationError({'slot': 'Нельзя записаться на прошедшее время.'})
 
-        price_rule = PriceRule.objects.filter(
-            category=lawyer.category, service=service
-        ).first()
-        estimated_price = (
-            price_rule.base_rate if price_rule else default_price_for_service(service)
-        )
+        estimated_price = service.base_price or default_price_for_service(service)
 
         slot.is_booked = True
         slot.save(update_fields=['is_booked'])
@@ -535,17 +522,16 @@ class LawyersListView(APIView):
 
         queryset = queryset.order_by('-success_score', '-cases')
 
-        # Цены услуг по категориям — одним запросом, чтобы не плодить N+1.
-        services_by_category = {}
-        for rule in PriceRule.objects.select_related('service').all():
-            services_by_category.setdefault(rule.category_id, []).append({
-                'id': rule.service_id,
-                'name': rule.service.name,
-                'duration_minutes': rule.service.duration_minutes,
-                'price': str(rule.base_rate),
-            })
-        for items in services_by_category.values():
-            items.sort(key=lambda item: item['name'])
+        # Стоимость услуг хранится прямо в услуге — одна цена для всех.
+        services = [
+            {
+                'id': service.id,
+                'name': service.name,
+                'duration_minutes': service.duration_minutes,
+                'price': str(service.base_price or default_price_for_service(service)),
+            }
+            for service in Service.objects.all().order_by('name')
+        ]
 
         data = []
         for lawyer in queryset:
@@ -562,13 +548,6 @@ class LawyersListView(APIView):
             practice = list(lawyer.categories.all())
             if lawyer.category and all(c.id != lawyer.category_id for c in practice):
                 practice.insert(0, lawyer.category)
-
-            services, seen = [], set()
-            for cat in practice:
-                for service in services_by_category.get(cat.id, []):
-                    if service['id'] not in seen:
-                        seen.add(service['id'])
-                        services.append(service)
 
             data.append({
                 'id': lawyer.id,
@@ -628,19 +607,15 @@ class LawyerDetailView(APIView):
         if lawyer.category and all(c.id != lawyer.category_id for c in practice):
             practice.insert(0, lawyer.category)
 
-        services, seen = [], set()
-        for rule in PriceRule.objects.filter(
-            category__in=[cat.id for cat in practice]
-        ).select_related('service').order_by('service__name'):
-            if rule.service_id in seen:
-                continue
-            seen.add(rule.service_id)
-            services.append({
-                'id': rule.service_id,
-                'name': rule.service.name,
-                'duration_minutes': rule.service.duration_minutes,
-                'price': str(rule.base_rate),
-            })
+        services = [
+            {
+                'id': service.id,
+                'name': service.name,
+                'duration_minutes': service.duration_minutes,
+                'price': str(service.base_price or default_price_for_service(service)),
+            }
+            for service in Service.objects.all().order_by('name')
+        ]
 
         avatar_url = request.build_absolute_uri(lawyer.avatar.url) if lawyer.avatar else None
         return Response({
