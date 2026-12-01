@@ -323,6 +323,17 @@ class AppointmentViewSet(viewsets.ModelViewSet):
             return Response({'detail': 'Завершить можно только подтверждённую запись.'},
                             status=status.HTTP_400_BAD_REQUEST)
 
+        # Нельзя закрыть запись до начала консультации: это защищает от
+        # фиктивных «завершений» и накрутки процента побед.
+        if instance.slot.start_time > timezone.now():
+            return Response(
+                {'detail': (
+                    'Завершить запись можно только после наступления времени '
+                    'консультации. До встречи запись можно отменить.'
+                )},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         outcome = request.data.get('outcome')
         if outcome in ('', None):
             outcome = None

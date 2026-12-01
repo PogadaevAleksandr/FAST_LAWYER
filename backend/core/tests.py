@@ -85,6 +85,17 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         return Appointment.objects.get(pk=response.data['id'])
 
+    def _make_slot_past(self, appointment):
+        """Сдвигает слот в прошлое: запись уже состоялась."""
+        appointment.refresh_from_db()
+        start = timezone.now() - timedelta(hours=2)
+        TimeSlot.objects.filter(pk=appointment.slot_id).update(
+            start_time=start,
+            end_time=start + timedelta(minutes=appointment.service.duration_minutes),
+        )
+        appointment.refresh_from_db()
+        return appointment
+
     # ---------- публичная часть ----------
 
     def test_public_catalog_contains_only_approved_lawyers(self):
@@ -266,6 +277,8 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(confirm.status_code, status.HTTP_200_OK)
         self.assertEqual(confirm.data['status'], 'confirmed')
 
+        # Завершать можно только после начала консультации.
+        self._make_slot_past(Appointment.objects.get(pk=appointment_id))
         complete = self.client.post(
             f'/api/appointments/{appointment_id}/complete/', {'outcome': 'win'}, format='json',
         )
@@ -315,11 +328,38 @@ class MVPFlowTestCase(APITestCase):
         appointment = Appointment.objects.get(pk=response.data['id'])
         self.assertEqual(appointment.estimated_price, Decimal('1500'))
 
+    def test_cannot_complete_before_slot_start(self):
+        """Завершить запись до начала консультации нельзя — защита от накрутки."""
+        appointment = self._create_appointment()
+        self.client.force_authenticate(self.lawyer)
+        confirm = self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+        self.assertEqual(confirm.status_code, status.HTTP_200_OK)
+
+        early = self.client.post(
+            f'/api/appointments/{appointment.id}/complete/',
+            {'outcome': 'win'}, format='json',
+        )
+        self.assertEqual(early.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn('наступления', str(early.data))
+
+        appointment.refresh_from_db()
+        self.assertEqual(appointment.status, 'confirmed')
+        self.assertIsNone(appointment.outcome)
+
+        # Отменить запись заранее юрист по-прежнему может.
+        cancel = self.client.post(
+            f'/api/appointments/{appointment.id}/cancel/', {'reason': 'Не состоялась'},
+            format='json',
+        )
+        self.assertEqual(cancel.status_code, status.HTTP_200_OK)
+        self.assertEqual(cancel.data['status'], 'cancelled')
+
     @override_settings(MEDIA_ROOT=tempfile.mkdtemp())
     def test_court_case_requires_outcome_and_document(self):
         appointment = self._create_appointment(service=self.court)
         self.client.force_authenticate(self.lawyer)
         self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+        self._make_slot_past(appointment)
 
         without_outcome = self.client.post(f'/api/appointments/{appointment.id}/complete/')
         self.assertEqual(without_outcome.status_code, status.HTTP_400_BAD_REQUEST)
@@ -599,6 +639,7 @@ class MVPFlowTestCase(APITestCase):
         appointment = self._create_appointment(service=self.court)
         self.client.force_authenticate(self.lawyer)
         self.client.post(f'/api/appointments/{appointment.id}/confirm/')
+        self._make_slot_past(appointment)
         response = self.client.post(
             f'/api/appointments/{appointment.id}/complete/',
             {'outcome': outcome, 'outcome_document': document},

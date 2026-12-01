@@ -30,6 +30,14 @@ export default function LawyerDashboard() {
     const [bio, setBio] = useState('');
     const [savingBio, setSavingBio] = useState(false);
     const [outcomeDrafts, setOutcomeDrafts] = useState({});
+    // Время на клиенте обновляем, чтобы кнопки завершения появлялись
+    // ровно после начала консультации, даже если страница открыта давно.
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    useEffect(() => {
+        const timer = setInterval(() => setNowMs(Date.now()), 30000);
+        return () => clearInterval(timer);
+    }, []);
 
     const loadData = useCallback(async () => {
         const me = await api.getProfile();
@@ -67,6 +75,12 @@ export default function LawyerDashboard() {
 
     const approved = profile?.diploma_status === 'approved';
     const today = new Date().toISOString().slice(0, 10);
+
+    // Бэкенд дополнительно проверяет это же условие по slot.start_time.
+    const slotHasStarted = (item) => (
+        !item.slot_start_time
+        || new Date(item.slot_start_time).getTime() <= nowMs
+    );
 
     const selectedService = useMemo(
         () => services.find((service) => String(service.id) === String(form.service)),
@@ -412,44 +426,51 @@ export default function LawyerDashboard() {
                                                             </>
                                                         )}
                                                         {item.status === 'confirmed' && approved && (
-                                                            item.is_court_case ? (
-                                                                <div className="outcome-form">
-                                                                    <select
-                                                                        className="input input-compact"
-                                                                        value={(outcomeDrafts[item.id]?.outcome) || 'win'}
-                                                                        onChange={(e) => updateOutcomeDraft(
-                                                                            item.id, { outcome: e.target.value },
-                                                                        )}
-                                                                    >
-                                                                        <option value="win">Выиграно</option>
-                                                                        <option value="loss">Проиграно</option>
-                                                                    </select>
-                                                                    <input
-                                                                        className="input input-compact"
-                                                                        type="file"
-                                                                        accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
-                                                                        onChange={(e) => updateOutcomeDraft(
-                                                                            item.id,
-                                                                            { document: e.target.files?.[0] || null },
-                                                                        )}
-                                                                    />
-                                                                    <button className="btn btn-success btn-sm"
-                                                                        onClick={() => handleCourtComplete(item.id)}
+                                                            slotHasStarted(item) ? (
+                                                                item.is_court_case ? (
+                                                                    <div className="outcome-form">
+                                                                        <select
+                                                                            className="input input-compact"
+                                                                            value={(outcomeDrafts[item.id]?.outcome) || 'win'}
+                                                                            onChange={(e) => updateOutcomeDraft(
+                                                                                item.id, { outcome: e.target.value },
+                                                                            )}
+                                                                        >
+                                                                            <option value="win">Выиграно</option>
+                                                                            <option value="loss">Проиграно</option>
+                                                                        </select>
+                                                                        <input
+                                                                            className="input input-compact"
+                                                                            type="file"
+                                                                            accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"
+                                                                            onChange={(e) => updateOutcomeDraft(
+                                                                                item.id,
+                                                                                { document: e.target.files?.[0] || null },
+                                                                            )}
+                                                                        />
+                                                                        <button className="btn btn-success btn-sm"
+                                                                            onClick={() => handleCourtComplete(item.id)}
+                                                                            disabled={busyId === item.id}>
+                                                                            Завершить и отправить на проверку
+                                                                        </button>
+                                                                        <span className="muted outcome-hint">
+                                                                            Приложите решение суда: исход проверит
+                                                                            администратор, и только после этого он
+                                                                            попадёт в статистику и рейтинг.
+                                                                        </span>
+                                                                    </div>
+                                                                ) : (
+                                                                    <button className="btn btn-primary btn-sm"
+                                                                        onClick={() => handleComplete(item.id)}
                                                                         disabled={busyId === item.id}>
-                                                                        Завершить и отправить на проверку
+                                                                        Завершить
                                                                     </button>
-                                                                    <span className="muted outcome-hint">
-                                                                        Приложите решение суда: исход проверит
-                                                                        администратор, и только после этого он
-                                                                        попадёт в статистику и рейтинг.
-                                                                    </span>
-                                                                </div>
+                                                                )
                                                             ) : (
-                                                                <button className="btn btn-primary btn-sm"
-                                                                    onClick={() => handleComplete(item.id)}
-                                                                    disabled={busyId === item.id}>
-                                                                    Завершить
-                                                                </button>
+                                                                <span className="muted">
+                                                                    Завершение станет доступно после начала
+                                                                    консультации ({fmtDateTime(item.slot_start_time)}).
+                                                                </span>
                                                             )
                                                         )}
                                                         {item.status === 'confirmed' && approved && (
