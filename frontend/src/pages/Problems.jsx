@@ -339,6 +339,13 @@ export default function Problems() {
         }
     };
 
+    const requiredDocs = analysis ? normalizeDocs(analysis.category?.required_docs) : [];
+    const requiredDocsCount = requiredDocs.filter((doc) => doc.required).length;
+    const successRate = Math.max(
+        0,
+        Math.min(100, Math.round(Number(analysis?.success_rate) || 0)),
+    );
+
     return (
         <div className="container">
             <section className="hero">
@@ -395,110 +402,246 @@ export default function Problems() {
             </section>
 
             {analysis && (
-                <section className="result">
-                    <h2>Ваше решение: {analysis.category?.name}</h2>
-                    <p className="success-rate">
-                        Ориентировочная вероятность успеха: {analysis.success_rate}%
-                    </p>
-
-                    {categories.length > 0 && (
-                        <div className="category-switch">
-                            <label htmlFor="category-select">Категория права — можно изменить</label>
-                            <select
-                                id="category-select"
-                                className="input"
-                                value={analysis.category?.id || ''}
-                                onChange={handleCategoryChange}
-                            >
-                                {!analysis.category?.id && <option value="">Выберите категорию</option>}
-                                {categories.map((category) => (
-                                    <option key={category.id} value={category.id}>
-                                        {category.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    )}
-
-
-                    {analysis.message && <p>{analysis.message}</p>}
-                    {analysis.low_confidence && (
-                        <p>
-                            <span className="status-badge status-pending">
-                                Категория определена приблизительно
+                <section className="result" aria-labelledby="result-title">
+                    <div className="result-top">
+                        <div className="result-top-main">
+                            <span className="result-icon" aria-hidden="true">
+                                <svg width="26" height="26" viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
+                                    strokeLinejoin="round">
+                                    <path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z" />
+                                    <path d="M9 12l2 2 4-4" />
+                                </svg>
                             </span>
-                        </p>
-                    )}
-                    {analysis.matched_keywords?.length > 0 && (
-                        <p className="muted">
-                            Совпавшие слова: {analysis.matched_keywords.join(', ')}
-                        </p>
-                    )}
+                            <div>
+                                <span className="result-kicker">Ваше решение</span>
+                                <h2 id="result-title">
+                                    {analysis.category?.name || 'Категория не определена'}
+                                </h2>
+                                <p className="result-subtitle">
+                                    Мы подобрали подходящую область права и подготовили
+                                    список документов.
+                                </p>
+                            </div>
+                        </div>
+                        <div
+                            className="success-gauge"
+                            style={{ '--success': `${successRate}%` }}
+                            role="img"
+                            aria-label={`Ориентировочная вероятность успеха: ${successRate} процентов`}
+                        >
+                            <div className="success-gauge-inner">
+                                <strong>{successRate}%</strong>
+                                <span>шанс успеха</span>
+                            </div>
+                        </div>
+                    </div>
 
-                    {analysis.category?.required_docs?.length > 0 && (
-                        <>
-                            <h3 style={{ marginTop: 24 }}>Какие документы подготовить</h3>
-                            <p className="muted">
-                                Отметьте документы, которые у вас уже есть, — платформа
-                                оценит готовность с учётом важности каждого документа.
-                            </p>
-                            <ul className="doc-checklist">
-                                {normalizeDocs(analysis.category.required_docs).map((doc) => (
-                                    <li key={doc.name}>
-                                        <label>
-                                            <input
-                                                type="checkbox"
-                                                checked={Boolean(checkedDocs[doc.name])}
-                                                onChange={() => toggleDoc(doc.name)}
-                                            />
-                                            <span>{doc.name}</span>
-                                            <span className="doc-weight" title="Вес документа">
-                                                {doc.weight}
-                                            </span>
-                                            {!doc.required && (
-                                                <span className="muted">необязательный</span>
-                                            )}
-                                        </label>
-                                    </li>
+                    <div className="result-body">
+                        <div className="result-tags">
+                            {analysis.category?.id ? (
+                                analysis.low_confidence ? (
+                                    <span className="status-badge status-pending">
+                                        Категория определена приблизительно
+                                    </span>
+                                ) : (
+                                    <span className="status-badge status-confirmed">
+                                        Категория определена
+                                    </span>
+                                )
+                            ) : (
+                                <span className="status-badge status-cancelled">
+                                    Категория не определена
+                                </span>
+                            )}
+                        </div>
+
+                        {analysis.matched_keywords?.length > 0 && (
+                            <div className="result-keywords">
+                                <span className="result-keywords-label">Совпавшие слова:</span>
+                                {analysis.matched_keywords.slice(0, 6).map((word) => (
+                                    <span key={word} className="keyword-chip">{word}</span>
                                 ))}
-                            </ul>
-                            <div className="actions-row" style={{ marginTop: 10 }}>
+                                {analysis.matched_keywords.length > 6 && (
+                                    <span className="keyword-chip">
+                                        +{analysis.matched_keywords.length - 6}
+                                    </span>
+                                )}
+                            </div>
+                        )}
+
+                        {analysis.message && (
+                            <p className="result-message">{analysis.message}</p>
+                        )}
+
+                        {categories.length > 0 && (
+                            <div className="category-switch">
+                                <label htmlFor="category-select">
+                                    Категория права <span>можно изменить</span>
+                                </label>
+                                <div className="select-wrap">
+                                    <select
+                                        id="category-select"
+                                        className="input"
+                                        value={analysis.category?.id || ''}
+                                        onChange={handleCategoryChange}
+                                    >
+                                        {!analysis.category?.id && (
+                                            <option value="">Выберите категорию</option>
+                                        )}
+                                        {categories.map((category) => (
+                                            <option key={category.id} value={category.id}>
+                                                {category.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                    <svg className="select-chevron" width="18" height="18"
+                                        viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        strokeWidth="2" strokeLinecap="round"
+                                        strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M6 9l6 6 6-6" />
+                                    </svg>
+                                </div>
+                                <span className="field-hint">
+                                    Если категория определена неточно, выберите другую —
+                                    список специалистов обновится.
+                                </span>
+                            </div>
+                        )}
+
+                        {requiredDocs.length > 0 && (
+                            <div className="docs-panel">
+                                <div className="docs-head">
+                                    <div>
+                                        <h3>Какие документы подготовить</h3>
+                                        <p className="muted">
+                                            Отметьте документы, которые у вас уже есть, —
+                                            платформа оценит готовность с учётом важности
+                                            каждого документа.
+                                        </p>
+                                    </div>
+                                    <span className="docs-count">
+                                        {requiredDocsCount} обяз. из {requiredDocs.length}
+                                    </span>
+                                </div>
+
+                                <ul className="doc-checklist">
+                                    {requiredDocs.map((doc) => (
+                                        <li
+                                            key={doc.name}
+                                            className={checkedDocs[doc.name] ? 'is-checked' : ''}
+                                        >
+                                            <label>
+                                                <input
+                                                    type="checkbox"
+                                                    className="doc-check-input"
+                                                    checked={Boolean(checkedDocs[doc.name])}
+                                                    onChange={() => toggleDoc(doc.name)}
+                                                />
+                                                <span className="doc-check" aria-hidden="true">
+                                                    <svg width="14" height="14"
+                                                        viewBox="0 0 24 24" fill="none"
+                                                        stroke="currentColor" strokeWidth="3"
+                                                        strokeLinecap="round"
+                                                        strokeLinejoin="round">
+                                                        <path d="M20 6L9 17l-5-5" />
+                                                    </svg>
+                                                </span>
+                                                <span className="doc-name">{doc.name}</span>
+                                                <span
+                                                    className={`doc-tag ${
+                                                        doc.required ? 'is-required' : 'is-optional'
+                                                    }`}
+                                                >
+                                                    {doc.required ? 'обязательный' : 'по желанию'}
+                                                </span>
+                                                <span
+                                                    className="doc-weight"
+                                                    title={`Важность ${doc.weight} из 10`}
+                                                >
+                                                    вес {doc.weight}
+                                                </span>
+                                            </label>
+                                        </li>
+                                    ))}
+                                </ul>
+
                                 <button
                                     type="button"
-                                    className="btn btn-primary btn-sm"
+                                    className="btn btn-primary docs-score-btn"
                                     onClick={handleScoreDocs}
                                     disabled={docScoreBusy}
                                 >
+                                    <svg width="18" height="18" viewBox="0 0 24 24"
+                                        fill="none" stroke="currentColor" strokeWidth="2"
+                                        strokeLinecap="round" strokeLinejoin="round"
+                                        aria-hidden="true">
+                                        <path d="M9 11l3 3L22 4" />
+                                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                                    </svg>
                                     {docScoreBusy ? 'Считаем…' : 'Оценить готовность документов'}
                                 </button>
+
+                                {docScore && (
+                                    <div className="doc-score">
+                                        <div className="doc-score-head">
+                                            <strong>Готовность документов</strong>
+                                            <span className="doc-score-value">
+                                                {docScore.score}%
+                                            </span>
+                                        </div>
+                                        <div
+                                            className={`doc-progress ${
+                                                docScore.score >= 80
+                                                    ? 'is-high'
+                                                    : docScore.score >= 50
+                                                        ? 'is-mid'
+                                                        : 'is-low'
+                                            }`}
+                                        >
+                                            <span
+                                                style={{
+                                                    width: `${Math.max(
+                                                        0,
+                                                        Math.min(100, docScore.score),
+                                                    )}%`,
+                                                }}
+                                            />
+                                        </div>
+                                        <p className="doc-score-meta">
+                                            Учтён вес {docScore.matched_weight} из{' '}
+                                            {docScore.total_weight}
+                                        </p>
+                                        {docScore.missing_required?.length > 0 && (
+                                            <p className="alert alert-error">
+                                                Не хватает обязательных документов:{' '}
+                                                {docScore.missing_required.join(', ')}
+                                            </p>
+                                        )}
+                                        {docScore.ready && (
+                                            <p className="alert alert-success">
+                                                Обязательные документы собраны — можно
+                                                записываться к юристу.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                             </div>
+                        )}
 
-                            {docScore && (
-                                <div className="doc-score">
-                                    <strong>Готовность: {docScore.score}%</strong>
-                                    <span className="muted">
-                                        {' '}· вес {docScore.matched_weight} из {docScore.total_weight}
-                                    </span>
-                                    {docScore.missing_required?.length > 0 && (
-                                        <p className="alert alert-error">
-                                            Не хватает обязательных документов:{' '}
-                                            {docScore.missing_required.join(', ')}
-                                        </p>
-                                    )}
-                                    {docScore.ready && (
-                                        <p className="alert alert-success">
-                                            Обязательные документы собраны — можно записываться к юристу.
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                        </>
-                    )}
-
-                    <p className="result-note">
-                        Это предварительная оценка. Точную позицию и стоимость подтвердит
-                        юрист на консультации.
-                    </p>
+                        <p className="result-note">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                                stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                                strokeLinejoin="round" aria-hidden="true">
+                                <circle cx="12" cy="12" r="10" />
+                                <path d="M12 16v-4M12 8h.01" />
+                            </svg>
+                            <span>
+                                Это предварительная оценка. Точную позицию и стоимость
+                                подтвердит юрист на консультации.
+                            </span>
+                        </p>
+                    </div>
                 </section>
             )}
 
