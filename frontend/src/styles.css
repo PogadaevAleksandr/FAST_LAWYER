@@ -762,12 +762,20 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 .review-form { margin-top: 14px; border-top: 1px dashed var(--border); padding-top: 14px; }
 .review-form h4 { margin: 0 0 8px; }
 .review-form textarea { margin: 8px 0; resize: vertical; }
-.star-picker { display: flex; gap: 4px; }
+.star-picker { display: flex; gap: 2px; margin: 2px 0 0; }
 .star-button {
-  background: none; border: none; font-size: 28px; line-height: 1;
-  cursor: pointer; color: #cbd5e1; padding: 0 2px;
+  background: none; border: none; font-size: 32px; line-height: 1;
+  cursor: pointer; color: #cbd5e1; padding: 4px 6px; border-radius: 8px;
+  transition: color .15s ease, transform .15s ease, background .15s ease;
 }
+.star-button:hover:not(:disabled),
+.star-button:focus-visible:not(:disabled) { transform: translateY(-1px); }
+.star-button:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 .star-button.active { color: #f59e0b; }
+.star-button:disabled { cursor: default; opacity: .6; }
+.rating-hint { margin: 4px 0 0; font-size: 13px; color: var(--muted); min-height: 18px; }
+.rating-hint.is-set { color: #b45309; font-weight: 600; }
+.review-form .btn:disabled { opacity: .55; cursor: not-allowed; }
 
 .slot-grid {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px;

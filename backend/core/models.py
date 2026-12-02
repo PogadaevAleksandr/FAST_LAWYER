@@ -103,6 +103,17 @@ class Appointment(models.Model):
 
     created_at = models.DateTimeField(auto_now_add=True)
 
+    class Meta:
+        constraints = [
+            # Один слот — максимум одна активная запись. Отменённые записи
+            # не мешают освободившийся слот перебронировать.
+            models.UniqueConstraint(
+                fields=['slot'],
+                condition=~models.Q(status='cancelled'),
+                name='unique_active_appointment_per_slot',
+            ),
+        ]
+
     def __str__(self):
         return f"Заявка #{self.id} - {self.client.username} -> {self.lawyer.username}"
 

@@ -11,6 +11,14 @@ const STATUSES = {
 
 const OUTCOMES = { win: 'Выиграно', loss: 'Проиграно' };
 
+const RATING_LABELS = {
+    1: 'очень плохо',
+    2: 'плохо',
+    3: 'нормально',
+    4: 'хорошо',
+    5: 'отлично',
+};
+
 const fmtDateTime = (iso) => (iso ? new Date(iso).toLocaleString('ru-RU', {
     day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit',
 }) : '—');
@@ -20,6 +28,38 @@ function Stars({ value }) {
         <span className="stars" aria-label={`Оценка ${value} из 5`}>
             {'★'.repeat(value)}{'☆'.repeat(5 - value)}
         </span>
+    );
+}
+
+function StarPicker({ value, onChange, disabled }) {
+    const [hover, setHover] = useState(0);
+    const shown = hover || value;
+
+    return (
+        <div
+            className="star-picker"
+            role="radiogroup"
+            aria-label="Оценка консультации от 1 до 5 звёзд"
+            onMouseLeave={() => setHover(0)}
+        >
+            {[1, 2, 3, 4, 5].map((star) => (
+                <button
+                    key={star}
+                    type="button"
+                    role="radio"
+                    aria-checked={value === star}
+                    aria-label={`${star} из 5 — ${RATING_LABELS[star]}`}
+                    className={`star-button ${shown >= star ? 'active' : ''}`}
+                    disabled={disabled}
+                    onMouseEnter={() => setHover(star)}
+                    onFocus={() => setHover(star)}
+                    onBlur={() => setHover(0)}
+                    onClick={() => onChange(star)}
+                >
+                    ★
+                </button>
+            ))}
+        </div>
     );
 }
 
@@ -127,15 +167,19 @@ export default function Dashboard() {
 
     const handleReview = async (id) => {
         const draft = reviewDraft[id] || {};
+        if (!draft.rating) {
+            setError('Поставьте оценку от 1 до 5 звёзд — без неё отзыв отправить нельзя.');
+            return;
+        }
         setBusyId(id);
         setError('');
         try {
             await api.reviewAppointment(id, {
-                rating: Number(draft.rating || 5),
+                rating: Number(draft.rating),
                 comment: draft.comment || '',
             });
             setNotice('Спасибо за отзыв! Он учтён в рейтинге юриста.');
-            setReviewDraft((prev) => ({ ...prev, [id]: { rating: 5, comment: '' } }));
+            setReviewDraft((prev) => ({ ...prev, [id]: { rating: 0, comment: '' } }));
             await load();
         } catch (err) {
             setError(err.message);
@@ -202,7 +246,7 @@ export default function Dashboard() {
                             && item.slot_start_time
                             && new Date(item.slot_start_time) > new Date();
                         const canReview = item.status === 'completed' && !item.review;
-                        const draft = reviewDraft[item.id] || { rating: 5, comment: '' };
+                        const draft = reviewDraft[item.id] || { rating: 0, comment: '' };
 
                         return (
                             <article key={item.id} className="panel case-card">
@@ -293,22 +337,19 @@ export default function Dashboard() {
                                 {canReview && (
                                     <div className="review-form">
                                         <h4>Оцените консультацию</h4>
-                                        <div className="star-picker">
-                                            {[1, 2, 3, 4, 5].map((value) => (
-                                                <button
-                                                    key={value}
-                                                    type="button"
-                                                    className={`star-button ${draft.rating >= value ? 'active' : ''}`}
-                                                    onClick={() => setReviewDraft((prev) => ({
-                                                        ...prev,
-                                                        [item.id]: { ...draft, rating: value },
-                                                    }))}
-                                                    aria-label={`${value} из 5`}
-                                                >
-                                                    ★
-                                                </button>
-                                            ))}
-                                        </div>
+                                        <StarPicker
+                                            value={draft.rating}
+                                            disabled={busyId === item.id}
+                                            onChange={(rating) => setReviewDraft((prev) => ({
+                                                ...prev,
+                                                [item.id]: { ...draft, rating },
+                                            }))}
+                                        />
+                                        <p className={`rating-hint ${draft.rating ? 'is-set' : ''}`}>
+                                            {draft.rating
+                                                ? `${draft.rating} из 5 — ${RATING_LABELS[draft.rating]}`
+                                                : 'Нажмите на звезду, чтобы поставить оценку'}
+                                        </p>
                                         <textarea
                                             className="input"
                                             rows={2}
@@ -322,7 +363,7 @@ export default function Dashboard() {
                                         <button
                                             className="btn btn-primary btn-sm"
                                             onClick={() => handleReview(item.id)}
-                                            disabled={busyId === item.id}
+                                            disabled={busyId === item.id || !draft.rating}
                                         >
                                             {busyId === item.id ? 'Отправляем…' : 'Отправить отзыв'}
                                         </button>
