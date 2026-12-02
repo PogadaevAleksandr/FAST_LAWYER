@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import Category, Service, TimeSlot, Appointment
+from .models import Category, Service, TimeSlot, Appointment, Review
 from .utils import document_entries, keyword_entries
 
 
@@ -285,3 +285,64 @@ class AppointmentAdmin(admin.ModelAdmin):
         )
 
     outcome_document_link.short_description = 'Документ об исходе'
+
+
+@admin.register(Review)
+class ReviewAdmin(admin.ModelAdmin):
+    """Отзывы клиентов.
+
+    Только просмотр: оценка влияет на индекс компетентности, поэтому
+    менять её вручную нельзя. Удалить спам-отзыв администратор может.
+    """
+    list_display = (
+        'id', 'appointment_link', 'client_link', 'lawyer_link',
+        'rating', 'created_at',
+    )
+    list_filter = ('rating', 'created_at', 'lawyer')
+    search_fields = (
+        'client__username', 'client__email',
+        'lawyer__username', 'lawyer__email',
+        'comment',
+    )
+    list_select_related = ('appointment', 'client', 'lawyer')
+    ordering = ('-created_at',)
+    list_display_links = ('id',)
+    readonly_fields = (
+        'appointment', 'client', 'lawyer', 'rating', 'comment', 'created_at',
+    )
+
+    def has_add_permission(self, request):
+        # Отзыв создаётся только клиентом по завершённой записи.
+        return False
+
+    def appointment_link(self, obj):
+        url = reverse(
+            'admin:core_appointment_change', args=[obj.appointment_id]
+        )
+        return format_html(
+            '<a href="{}" target="_blank" style="color: #337ab7;">#{}</a>',
+            url, obj.appointment_id,
+        )
+
+    appointment_link.short_description = 'Запись'
+    appointment_link.admin_order_field = 'appointment_id'
+
+    def client_link(self, obj):
+        url = reverse('admin:accounts_user_change', args=[obj.client_id])
+        return format_html(
+            '<a href="{}" target="_blank" style="color: #337ab7;">{}</a>',
+            url, obj.client,
+        )
+
+    client_link.short_description = 'Клиент'
+    client_link.admin_order_field = 'client__username'
+
+    def lawyer_link(self, obj):
+        url = reverse('admin:accounts_user_change', args=[obj.lawyer_id])
+        return format_html(
+            '<a href="{}" target="_blank" style="color: #337ab7;">{}</a>',
+            url, obj.lawyer,
+        )
+
+    lawyer_link.short_description = 'Юрист'
+    lawyer_link.admin_order_field = 'lawyer__username'
