@@ -46,6 +46,8 @@ export default function Problems() {
     const [categories, setCategories] = useState([]);
     const [lawyers, setLawyers] = useState([]);
     const [slots, setSlots] = useState([]);
+    const [alternatives, setAlternatives] = useState([]);
+    const [loadingAlternatives, setLoadingAlternatives] = useState(false);
     const [selLawyer, setSelLawyer] = useState(null);
     const [selSlot, setSelSlot] = useState(null);
     const [loading, setLoading] = useState(false);
@@ -107,15 +109,44 @@ export default function Problems() {
     }, [deepLinkLawyerId]);
 
     useEffect(() => {
-        if (!selLawyer) return;
+        if (!selLawyer) return undefined;
         let cancelled = false;
 
         const load = async () => {
             setLoadingSlots(true);
             setError('');
+            setAlternatives([]);
             try {
                 const data = await api.getSlots(selLawyer.id);
-                if (!cancelled) setSlots(data);
+                if (cancelled) return;
+                setSlots(data);
+
+                // Свободного времени нет — сразу подбираем других юристов
+                // той же категории, чтобы клиенту не пришлось заново
+                // описывать проблему и возвращаться к поиску.
+                if (data.length === 0) {
+                    const categoryId = selLawyer.category?.id
+                        || selLawyer.categories?.[0]?.id
+                        || analysis?.category?.id;
+                    if (categoryId) {
+                        setLoadingAlternatives(true);
+                        try {
+                            const sameCategory = await api.getLawyersByCategory(
+                                categoryId,
+                                { hasSlots: true },
+                            );
+                            if (!cancelled) {
+                                setAlternatives(
+                                    sameCategory.filter((item) => item.id !== selLawyer.id),
+                                );
+                            }
+                        } catch {
+                            if (!cancelled) setAlternatives([]);
+                        } finally {
+                            if (!cancelled) setLoadingAlternatives(false);
+                        }
+                    }
+                }
             } catch (err) {
                 if (!cancelled) setError(err.message || 'Не удалось получить свободное время.');
             } finally {
@@ -124,12 +155,13 @@ export default function Problems() {
         };
         load();
         return () => { cancelled = true; };
-    }, [selLawyer]);
+    }, [selLawyer, analysis?.category?.id]);
 
     const resetForm = () => {
         setAnalysis(null);
         setLawyers([]);
         setSlots([]);
+        setAlternatives([]);
         setSelLawyer(null);
         setSelSlot(null);
         setNeedAmount(false);
@@ -173,6 +205,7 @@ export default function Problems() {
         setSelLawyer(null);
         setSelSlot(null);
         setSlots([]);
+        setAlternatives([]);
         setError('');
         fetchLawyers(category.id);
     };
@@ -673,10 +706,39 @@ export default function Problems() {
                     ) : slots.length > 0 ? (
                         <SlotCalendar slots={slots} selectedId={selSlot?.id} onSelect={setSelSlot} />
                     ) : (
-                        <p style={{ textAlign: 'center', color: 'var(--muted)' }}>
-                            У юриста пока нет свободных слотов.{' '}
-                            <Link to="/">Выбрать другого специалиста</Link>.
-                        </p>
+                        <div className="empty-state slot-fallback">
+                            <p>
+                                <strong>
+                                    У юриста {selLawyer.username} пока нет свободных слотов.
+                                </strong>
+                            </p>
+                            <p className="muted">
+                                Описывать проблему заново не нужно — вот другие проверенные
+                                специалисты
+                                {analysis?.category?.name
+                                    ? ` категории «${analysis.category.name}»`
+                                    : selLawyer.category?.name
+                                        ? ` категории «${selLawyer.category.name}»`
+                                        : ''}.
+                            </p>
+
+                            {loadingAlternatives ? (
+                                <p className="muted">Ищем свободных юристов…</p>
+                            ) : alternatives.length > 0 ? (
+                                <LawyerList lawyers={alternatives} onSelect={selectLawyer} />
+                            ) : (
+                                <p className="muted">
+                                    Других специалистов этой категории сейчас нет.{' '}
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost"
+                                        onClick={() => setSelLawyer(null)}
+                                    >
+                                        Вернуться к списку
+                                    </button>
+                                </p>
+                            )}
+                        </div>
                     )}
                 </section>
             )}

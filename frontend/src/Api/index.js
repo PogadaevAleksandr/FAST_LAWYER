@@ -136,9 +136,13 @@ export const api = {
         }),
 
     // --- Каталог юристов ---
-    getLawyersByCategory: (categoryId) =>
-        request(categoryId ? `/lawyers/?category=${categoryId}` : '/lawyers/', { auth: false })
-            .then(listed),
+    getLawyersByCategory: (categoryId, { hasSlots = false } = {}) => {
+        const params = new URLSearchParams();
+        if (categoryId) params.set('category', categoryId);
+        if (hasSlots) params.set('has_slots', '1');
+        const query = params.toString();
+        return request(`/lawyers/${query ? `?${query}` : ''}`, { auth: false }).then(listed);
+    },
 
     getLawyer: (id) => request(`/lawyers/${id}/`, { auth: false }),
 

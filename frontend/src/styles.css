@@ -1161,3 +1161,21 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
   .doc-checklist label { flex-wrap: wrap; }
   .docs-score-btn { width: 100%; }
 }
+/* --- Запасные юристы, когда у выбранного нет свободных слотов --- */
+.slot-fallback {
+  margin-top: 8px;
+}
+
+.slot-fallback > p {
+  text-align: center;
+}
+
+.slot-fallback .lawyers-grid {
+  margin-top: 16px;
+}
+
+.slot-fallback .btn-ghost {
+  margin-left: 6px;
+  padding: 4px 10px;
+  font-size: 13px;
+}

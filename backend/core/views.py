@@ -533,6 +533,14 @@ class LawyersListView(APIView):
 
         queryset = queryset.order_by('-success_score', '-cases')
 
+        # Для подбора замены: только юристы, у которых есть будущие
+        # незанятые слоты. Клиент не попадает в тупик «нет свободного времени».
+        if request.query_params.get('has_slots') in ('1', 'true', 'yes'):
+            queryset = queryset.filter(
+                timeslot__is_booked=False,
+                timeslot__start_time__gte=timezone.now(),
+            ).distinct()
+
         # Стоимость услуг хранится прямо в услуге — одна цена для всех.
         services = [
             {

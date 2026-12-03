@@ -107,6 +107,16 @@ class MVPFlowTestCase(APITestCase):
         self.assertIn('lawyer_other', usernames)
         self.assertNotIn('lawyer_pending', usernames)
 
+    def test_lawyer_catalog_can_filter_by_free_slots(self):
+        response = self.client.get(
+            f'/api/lawyers/?category={self.category.id}&has_slots=1',
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        usernames = {item['username'] for item in response.data}
+        self.assertIn('lawyer', usernames)
+        self.assertNotIn('lawyer_other', usernames)
+
     def test_public_lawyers_hide_private_contacts(self):
         response = self.client.get('/api/auth/users/lawyers/')
 
