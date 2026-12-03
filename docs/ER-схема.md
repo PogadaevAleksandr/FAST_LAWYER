@@ -1,7 +1,8 @@
 # ER-схема проекта «Быстрый юрист»
 
-Схема описывает фактическую реализацию: 6 моделей предметной области
-(`accounts.User` + 5 моделей приложения `core`) и 13 связей.
+Схема описывает фактическую реализацию: 5 предметных моделей приложения
+`core` (`Category`, `Service`, `TimeSlot`, `Appointment`, `Review`) и модель
+аккаунта `accounts.User` — всего 13 связей.
 M2M-поле `User.categories` создаёт дополнительную таблицу связи
 `accounts_user_categories`.
 
@@ -117,6 +118,10 @@ erDiagram
 Дополнительные ограничения:
 
 - `TimeSlot`: `UNIQUE (lawyer, start_time, end_time)`.
+- `Appointment`: частичный уникальный индекс
+  `UNIQUE (slot) WHERE status <> 'cancelled'` —
+  на один слот может быть только одна активная запись;
+  отменённые записи слот не блокируют.
 - `Review`: `UNIQUE (appointment)` — повторный отзыв невозможен.
 - `Review.rating`: целое от 1 до 5.
 - `Service.duration_minutes > 0`, `Service.base_price > 0`.
@@ -161,7 +166,9 @@ base_price). Юрист регистрируется, загружает дип�
 `GET /api/lawyers/?category=<id>` возвращает только юристов
 с `diploma_status='approved'`, у которых категория основная или
 дополнительная. Сортировка — по `success_score`, затем по числу
-проверенных дел. `GET /api/time-slots/?lawyer=<id>&upcoming=true`
+проверенных дел. Параметр `?has_slots=1` оставляет только тех, у кого
+есть будущие незанятые слоты — так работает блок альтернатив, если
+у выбранного юриста слотов нет. `GET /api/time-slots/?lawyer=<id>&upcoming=true`
 показывает свободные будущие слоты.
 
 ### Шаг 5. Бронирование
@@ -263,9 +270,13 @@ success_score = 0.6 * outcome_score + 0.4 * client_score
 
 ## 6. Что важно на защите
 
-- `Appointment.slot` — обычный FK, а не OneToOne. Защита от двойной
-  брони обеспечивается транзакцией `select_for_update()` и флагом
-  `is_booked`, а не уникальным ограничением на `slot_id`.
+- `Appointment.slot` — обычный FK (не OneToOne), потому что у слота
+  может быть история: отменённые записи остаются в таблице. Двойную
+  активную бронь запрещает частичный уникальный индекс
+  `UNIQUE (slot) WHERE status <> 'cancelled'`
+  (`unique_active_appointment_per_slot`, миграция `0009`), а транзакция
+  с `select_for_update()` и флаг `is_booked` дополнительно защищают
+  сценарий от гонок.
 - `PriceRule` удалена: цена хранится в `Service.base_price`.
 - `Review` — вспомогательная модель, но входит в пять моделей ядра.
 - Исход дела не влияет на рейтинг, пока администратор не проверил
