@@ -21,7 +21,9 @@ erDiagram
         float success_score
         bigint category_id FK
         varchar bio
+        varchar avatar
         varchar diploma_file
+        varchar diploma_hash
         varchar diploma_status
         bigint diploma_reviewer_id FK
     }
