@@ -728,14 +728,20 @@ export default function Problems() {
                                 <LawyerList lawyers={alternatives} onSelect={selectLawyer} />
                             ) : (
                                 <p className="muted">
-                                    Других специалистов этой категории сейчас нет.{' '}
-                                    <button
-                                        type="button"
-                                        className="btn btn-ghost"
-                                        onClick={() => setSelLawyer(null)}
-                                    >
-                                        Вернуться к списку
-                                    </button>
+                                    Других свободных специалистов этой категории сейчас нет.{' '}
+                                    {analysis ? (
+                                        <button
+                                            type="button"
+                                            className="btn btn-ghost"
+                                            onClick={() => setSelLawyer(null)}
+                                        >
+                                            Вернуться к списку
+                                        </button>
+                                    ) : (
+                                        <Link to="/" className="btn btn-ghost">
+                                            Начать подбор
+                                        </Link>
+                                    )}
                                 </p>
                             )}
                         </div>
