@@ -1179,3 +1179,8 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
   padding: 4px 10px;
   font-size: 13px;
 }
+
+.slots-back {
+  text-align: center;
+  margin: 2px 0 18px;
+}

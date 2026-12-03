@@ -698,8 +698,10 @@ export default function Problems() {
                     <h3 style={{ textAlign: 'center' }}>
                         Свободное время: {selLawyer.username}
                     </h3>
-                    <p className="muted" style={{ textAlign: 'center', marginTop: -6 }}>
-                        <Link to={`/lawyers/${selLawyer.id}`}>Вернуться в профиль юриста</Link>
+                    <p className="slots-back">
+                        <Link to={`/lawyers/${selLawyer.id}`} className="back-link">
+                            <span aria-hidden="true">←</span> Вернуться в профиль юриста
+                        </Link>
                     </p>
                     {loadingSlots ? (
                         <p style={{ textAlign: 'center' }}>Загружаем слоты…</p>
