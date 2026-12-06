@@ -250,6 +250,31 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(corruption['category']['id'], 3)
         self.assertEqual(taxes['category']['id'], 4)
 
+    def test_scoring_dtp_beats_family_context(self):
+        """«муж сбил человека» — ДТП, а не семейное право из-за слова «муж»."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 10,
+                'name': 'Семейное право',
+                'keywords': [{'word': 'развод', 'weight': 5}],
+                'base_success_rate': 0.74,
+                'required_docs': [],
+            },
+            {
+                'id': 11,
+                'name': 'Дорожное движение',
+                'keywords': [{'word': 'дтп', 'weight': 5}],
+                'base_success_rate': 0.57,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('муж сбил человека на машине что мне делать?', categories)
+
+        self.assertEqual(result['category']['id'], 11)
+        self.assertGreaterEqual(result['confidence'], 90)
+
     def test_unknown_problem_gets_general_category(self):
         """Без совпадений возвращается общая категория, если она есть в базе."""
         from core.utils import analyze_problem

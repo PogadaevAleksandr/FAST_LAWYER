@@ -91,11 +91,18 @@ CATEGORIES = [
         'name': 'Дорожное движение',
         'keywords': [
             {'word': 'дтп', 'weight': 5},
+            {'word': 'сбил*', 'weight': 5},
+            {'word': 'наезд*', 'weight': 5},
+            {'word': 'авари*', 'weight': 5},
+            {'word': 'столкновен*', 'weight': 5},
             {'word': 'гибдд', 'weight': 4},
             {'word': 'права', 'weight': 3},
             {'word': 'штраф', 'weight': 4},
             {'word': 'осаго', 'weight': 4},
-            {'word': 'автомобиль', 'weight': 3},
+            {'word': 'машин*', 'weight': 4},
+            {'word': 'автомобил*', 'weight': 4},
+            {'word': 'пешеход*', 'weight': 4},
+            {'word': 'водител*', 'weight': 3},
         ],
         'base_success_rate': 0.57,
         'required_docs': [
@@ -142,6 +149,20 @@ DEMO_SLOT_SCHEDULE = [
     (13, 0, 'Представительство в суде'),   # 13:00–15:00
     (16, 0, 'Консультация'),               # 16:00–16:30
 ]
+
+# Служебные «имена», которые иногда попадают в чек-лист из админки
+# вместо названия документа. Такие записи чистим при запуске seed_demo.
+BAD_DOC_NAMES = {
+    'обязательный', 'необязательный', 'обязательно', 'необязательно',
+    'true', 'false',
+}
+
+
+def _doc_name(item):
+    if isinstance(item, dict):
+        return (item.get('name') or item.get('word') or '').strip()
+    return str(item or '').strip()
+
 
 # Цена хранится прямо в услуге (Service.base_price), отдельный прайс не нужен.
 
@@ -213,6 +234,30 @@ class Command(BaseCommand):
                 category.keywords = payload['keywords']
                 category.required_docs = payload['required_docs']
                 category.save(update_fields=['keywords', 'required_docs'])
+
+            # Чистим чек-лист от служебных записей и возвращаем недостающие
+            # документы из эталонного списка (например, если из админки
+            # случайно сохранилось имя «обязательный»).
+            docs = category.required_docs or []
+            clean_docs = []
+            changed = False
+            for item in docs:
+                name = _doc_name(item)
+                if not name or name.lower() in BAD_DOC_NAMES:
+                    changed = True
+                    continue
+                clean_docs.append(item)
+
+            present = {_doc_name(item).lower() for item in clean_docs}
+            for item in payload['required_docs']:
+                if _doc_name(item).lower() not in present:
+                    clean_docs.append(item)
+                    changed = True
+
+            if changed:
+                category.required_docs = clean_docs
+                category.save(update_fields=['required_docs'])
+
             result[category.name] = category
         return result
 
