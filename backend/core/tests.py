@@ -324,6 +324,56 @@ class MVPFlowTestCase(APITestCase):
         specific = [doc['name'] for doc in result['documents']['specific']]
         self.assertEqual(specific, ['Свидетельство о браке'])
 
+    def test_repair_gets_repair_documents_not_goods(self):
+        """Некачественный ремонт — это работы, а не товар: без чека и талона."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 16,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [
+                    {'name': 'Чек или договор', 'weight': 5, 'required': True},
+                    {'name': 'Гарантийный талон', 'weight': 4, 'required': True},
+                ],
+            },
+        ]
+        result = analyze_problem(
+            'подрядчик сделал некачественный ремонт квартиры, брак в работе',
+            categories,
+        )
+
+        self.assertEqual(result['problem_type']['key'], 'repair')
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertTrue(any('Смета' in name for name in specific))
+        self.assertNotIn('Гарантийный талон', specific)
+        self.assertNotIn('Кассовый или товарный чек', specific)
+
+        # В чек-листе оценки тоже не должно быть товарных документов.
+        checklist = [doc['name'] for doc in result['category']['required_docs']]
+        self.assertNotIn('Гарантийный талон', checklist)
+
+    def test_goods_defect_still_uses_goods_documents(self):
+        """Товар с браком по-прежнему получает товарные документы."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 16,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('купил телефон, он сломался, брак', categories)
+
+        self.assertEqual(result['problem_type']['key'], 'defective')
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertIn('Гарантийный талон', specific)
+
     def test_unknown_problem_gets_general_category(self):
         """Без совпадений возвращается общая категория, если она есть в базе."""
         from core.utils import analyze_problem
