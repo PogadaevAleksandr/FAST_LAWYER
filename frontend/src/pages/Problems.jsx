@@ -201,6 +201,10 @@ export default function Problems() {
             // При ручной смене категории процент успеха тоже меняем,
             // иначе остаётся значение от предыдущей категории.
             success_rate: Math.floor((Number(category.base_success_rate) || 0) * 100),
+            // Старый тип проблемы и документы к нему больше не относятся
+            // к выбранной категории — сбрасываем.
+            problem_type: null,
+            documents: null,
             message: '',
         }));
         setCheckedDocs({});
