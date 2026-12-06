@@ -80,11 +80,3 @@ urist2/
 └── README.md
 ```
 
-## Проверка ER-схемы
-
-Команда сверяет фактическую базу с моделями и ER-схемой презентации:
-
-```powershell
-docker compose exec backend python manage.py check_er
-```
-
