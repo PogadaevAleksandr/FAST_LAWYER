@@ -196,7 +196,7 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(result['category']['id'], 1)
         self.assertTrue(scored)
         self.assertGreaterEqual(scored[0][0], 5)
-        self.assertIn('развод', scored[0][2])
+        self.assertTrue(any(h.startswith('развод') for h in scored[0][2]))
 
     def test_scoring_returns_low_confidence_instead_of_fallback(self):
         """Слабое совпадение отдаёт категорию с пометкой, а не пустой ответ."""
@@ -274,6 +274,55 @@ class MVPFlowTestCase(APITestCase):
 
         self.assertEqual(result['category']['id'], 11)
         self.assertGreaterEqual(result['confidence'], 90)
+
+    def test_analyze_returns_problem_type_and_two_doc_lists(self):
+        """Разбор возвращает тип проблемы, базовый пакет и специфичные документы."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 1,
+                'name': 'Дорожное движение',
+                'keywords': [],
+                'base_success_rate': 0.57,
+                'required_docs': [
+                    {'name': 'Протокол ГИБДД', 'weight': 5, 'required': True},
+                ],
+            },
+        ]
+        result = analyze_problem('попал в ДТП на машине', categories)
+
+        self.assertEqual(result['problem_type']['key'], 'dtp')
+        self.assertTrue(result['documents']['base'])
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertIn('Схема ДТП', specific)
+        self.assertIsNone(result['documents']['note'])
+        # Чек-лист для оценки собирается из обоих списков.
+        checklist = [doc['name'] for doc in result['category']['required_docs']]
+        self.assertIn('Паспорт', checklist)
+        self.assertIn('Схема ДТП', checklist)
+
+    def test_analyze_without_problem_type_returns_general_and_note(self):
+        """Если тип проблемы не определён — общий список категории и пометка."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 2,
+                'name': 'Семейное право',
+                'keywords': [],
+                'base_success_rate': 0.74,
+                'required_docs': [
+                    {'name': 'Свидетельство о браке', 'weight': 5, 'required': True},
+                ],
+            },
+        ]
+        result = analyze_problem('у меня есть свидетельство о браке', categories)
+
+        self.assertIsNone(result['problem_type'])
+        self.assertIn('примерный', result['documents']['note'])
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertEqual(specific, ['Свидетельство о браке'])
 
     def test_unknown_problem_gets_general_category(self):
         """Без совпадений возвращается общая категория, если она есть в базе."""

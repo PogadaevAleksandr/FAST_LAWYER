@@ -221,13 +221,14 @@ export default function Problems() {
     const handleScoreDocs = async () => {
         const categoryId = analysis?.category?.id;
         if (!categoryId) return;
-        const selected = normalizeDocs(analysis.category.required_docs)
+        const docs = normalizeDocs(analysis.category.required_docs);
+        const selected = docs
             .filter((doc) => checkedDocs[doc.name])
             .map((doc) => doc.name);
         setDocScoreBusy(true);
         setError('');
         try {
-            const result = await api.scoreDocuments(categoryId, selected);
+            const result = await api.scoreDocuments(categoryId, selected, docs);
             setDocScore(result);
         } catch (err) {
             setError(err.message || 'Не удалось оценить документы.');
@@ -381,6 +382,61 @@ export default function Problems() {
         0,
         Math.min(100, Math.round(Number(analysis?.success_rate) || 0)),
     );
+    const problemType = analysis?.problem_type;
+    const documentGroups = analysis?.documents;
+
+    const renderDocList = (docs) => {
+        const items = Array.isArray(docs) ? docs : [];
+        if (items.length === 0) {
+            return <p className="muted">Документы не требуются.</p>;
+        }
+        return (
+            <ul className="doc-checklist">
+                {items.map((doc) => (
+                    <li
+                        key={doc.name}
+                        className={checkedDocs[doc.name] ? 'is-checked' : ''}
+                    >
+                        <label>
+                            <input
+                                type="checkbox"
+                                className="doc-check-input"
+                                checked={Boolean(checkedDocs[doc.name])}
+                                onChange={() => toggleDoc(doc.name)}
+                            />
+                            <span className="doc-check" aria-hidden="true">
+                                <svg width="14" height="14"
+                                    viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" strokeWidth="3"
+                                    strokeLinecap="round" strokeLinejoin="round">
+                                    <path d="M20 6L9 17l-5-5" />
+                                </svg>
+                            </span>
+                            <span className="doc-name">
+                                {doc.name}
+                                {doc.hint && (
+                                    <span className="doc-hint">{doc.hint}</span>
+                                )}
+                            </span>
+                            <span
+                                className={`doc-tag ${
+                                    doc.required ? 'is-required' : 'is-optional'
+                                }`}
+                            >
+                                {doc.required ? 'обязательный' : 'по желанию'}
+                            </span>
+                            <span
+                                className="doc-weight"
+                                title={`Важность ${doc.weight} из 10`}
+                            >
+                                вес {doc.weight}
+                            </span>
+                        </label>
+                    </li>
+                ))}
+            </ul>
+        );
+    };
 
     return (
         <div className="container">
@@ -550,6 +606,18 @@ export default function Problems() {
                                 <div className="docs-head">
                                     <div>
                                         <h3>Какие документы подготовить</h3>
+                                        {problemType ? (
+                                            <p className="problem-type">
+                                                Тип проблемы:{' '}
+                                                <strong>{problemType.title}</strong>
+                                            </p>
+                                        ) : (
+                                            documentGroups?.note && (
+                                                <p className="alert alert-info">
+                                                    {documentGroups.note}
+                                                </p>
+                                            )
+                                        )}
                                         <p className="muted">
                                             Отметьте документы, которые у вас уже есть, —
                                             платформа оценит готовность с учётом важности
@@ -561,46 +629,24 @@ export default function Problems() {
                                     </span>
                                 </div>
 
-                                <ul className="doc-checklist">
-                                    {requiredDocs.map((doc) => (
-                                        <li
-                                            key={doc.name}
-                                            className={checkedDocs[doc.name] ? 'is-checked' : ''}
-                                        >
-                                            <label>
-                                                <input
-                                                    type="checkbox"
-                                                    className="doc-check-input"
-                                                    checked={Boolean(checkedDocs[doc.name])}
-                                                    onChange={() => toggleDoc(doc.name)}
-                                                />
-                                                <span className="doc-check" aria-hidden="true">
-                                                    <svg width="14" height="14"
-                                                        viewBox="0 0 24 24" fill="none"
-                                                        stroke="currentColor" strokeWidth="3"
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round">
-                                                        <path d="M20 6L9 17l-5-5" />
-                                                    </svg>
-                                                </span>
-                                                <span className="doc-name">{doc.name}</span>
-                                                <span
-                                                    className={`doc-tag ${
-                                                        doc.required ? 'is-required' : 'is-optional'
-                                                    }`}
-                                                >
-                                                    {doc.required ? 'обязательный' : 'по желанию'}
-                                                </span>
-                                                <span
-                                                    className="doc-weight"
-                                                    title={`Важность ${doc.weight} из 10`}
-                                                >
-                                                    вес {doc.weight}
-                                                </span>
-                                            </label>
-                                        </li>
-                                    ))}
-                                </ul>
+                                {documentGroups ? (
+                                    <>
+                                        <div className="doc-group">
+                                            <h4>Базовый пакет документов</h4>
+                                            {renderDocList(documentGroups.base)}
+                                        </div>
+                                        <div className="doc-group">
+                                            <h4>
+                                                {problemType
+                                                    ? `Документы по проблеме: ${problemType.title}`
+                                                    : 'Документы по категории'}
+                                            </h4>
+                                            {renderDocList(documentGroups.specific)}
+                                        </div>
+                                    </>
+                                ) : (
+                                    renderDocList(requiredDocs)
+                                )}
 
                                 <button
                                     type="button"

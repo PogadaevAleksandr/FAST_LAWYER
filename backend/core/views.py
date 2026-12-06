@@ -678,7 +678,7 @@ class AnalyzeProblemView(APIView):
         ))
         result = analyze_problem(text, categories)
 
-        if not result.get('category'):
+        if not result.get('category') and not result.get('need_amount'):
             result['category'] = {'id': None, 'name': 'Не определена', 'required_docs': []}
             result.setdefault('confidence', 0)
             result.setdefault('success_rate', 50)
@@ -720,7 +720,16 @@ class ScoreDocumentsView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        result = score_documents(category.required_docs, provided)
+        # Клиент может прислать чек-лист под конкретную проблему
+        # (базовый пакет + специфичные документы). Если его нет —
+        # используем общий чек-лист категории из базы.
+        checklist = request.data.get('checklist')
+        if isinstance(checklist, list) and checklist:
+            docs_source = checklist
+        else:
+            docs_source = category.required_docs
+
+        result = score_documents(docs_source, provided)
         result['category'] = {'id': category.id, 'name': category.name}
         return Response(result)
 

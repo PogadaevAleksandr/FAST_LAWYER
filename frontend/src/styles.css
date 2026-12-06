@@ -1003,6 +1003,32 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
   white-space: nowrap;
 }
 
+.problem-type {
+  margin: 2px 0 6px;
+  font-size: 14px;
+  color: #1e4f8f;
+}
+
+.problem-type strong { color: var(--blue-dark); }
+
+.doc-group { margin-top: 18px; }
+
+.doc-group h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--blue-dark);
+}
+
+.doc-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 400;
+  color: #64748b;
+  line-height: 1.4;
+}
+
 .doc-checklist {
   list-style: none;
   padding: 0;

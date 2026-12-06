@@ -128,10 +128,10 @@ export const api = {
     analyzeProblem: (text) =>
         request('/analyze/', { method: 'POST', body: { text }, auth: false }),
 
-    scoreDocuments: (categoryId, documents) =>
+    scoreDocuments: (categoryId, documents, checklist = null) =>
         request('/analyze/documents/', {
             method: 'POST',
-            body: { category: categoryId, documents },
+            body: { category: categoryId, documents, checklist },
             auth: false,
         }),
 
