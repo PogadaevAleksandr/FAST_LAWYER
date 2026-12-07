@@ -345,7 +345,9 @@ class MVPFlowTestCase(APITestCase):
             categories,
         )
 
-        self.assertEqual(result['problem_type']['key'], 'service_quality')
+        self.assertEqual(result['problem_type']['key'], 'repair_quality')
+        self.assertEqual(result['problem_type']['title'], 'Некачественный ремонт')
+        self.assertNotIn('туризм', result['problem_type']['title'])
         specific = [doc['name'] for doc in result['documents']['specific']]
         self.assertIn('Договор', specific)
         self.assertIn('Фото/видео дефекта', specific)
@@ -356,6 +358,32 @@ class MVPFlowTestCase(APITestCase):
         checklist = [doc['name'] for doc in result['category']['required_docs']]
         self.assertNotIn('Гарантийный талон', checklist)
         self.assertNotIn('Чек', checklist)
+
+    def test_tourism_quality_is_separate_from_repair(self):
+        """Туристическая услуга не должна называться ремонтом."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 16,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem(
+            'туроператор испортил отдых, отель не соответствует договору',
+            categories,
+        )
+
+        self.assertEqual(result['problem_type']['key'], 'tourism_quality')
+        self.assertEqual(
+            result['problem_type']['title'], 'Некачественная туристическая услуга',
+        )
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertIn('Договор на туристическую услугу', specific)
+        self.assertNotIn('Фото/видео дефекта', specific)
 
     def test_misspelled_poor_repair_is_consumer_protection(self):
         """Опечатка в «некачественный» не должна уводить ремонт в жилищное право."""
@@ -380,7 +408,7 @@ class MVPFlowTestCase(APITestCase):
         result = analyze_problem('сделали некачесвенны ремонт', categories)
 
         self.assertEqual(result['category']['id'], 4)
-        self.assertEqual(result['problem_type']['key'], 'service_quality')
+        self.assertEqual(result['problem_type']['key'], 'repair_quality')
         specific = [doc['name'] for doc in result['documents']['specific']]
         self.assertIn('Договор', specific)
         self.assertIn('Фото/видео дефекта', specific)
