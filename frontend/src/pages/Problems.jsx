@@ -14,17 +14,6 @@ function PersonIcon() {
     );
 }
 
-const STAGES = [
-    { key: 'pre_trial', label: 'Досудебный этап' },
-    { key: 'trial', label: 'Судебный этап' },
-    { key: 'post_trial', label: 'После суда' },
-];
-
-const stageRank = (stage) => {
-    const index = STAGES.findIndex((item) => item.key === stage);
-    return index === -1 ? 0 : index;
-};
-
 const normalizeDocs = (docs) => (docs || []).map((doc) => {
     if (typeof doc === 'string') {
         return {
@@ -51,11 +40,9 @@ const normalizeDocs = (docs) => (docs || []).map((doc) => {
     };
 });
 
-// Показываем документы текущего и всех пройденных этапов: на суде нужны
-// и досудебные документы. Документы со статусом not_required не нужны.
-const docsForStage = (docs, stage) => normalizeDocs(docs).filter(
-    (doc) => doc.status !== 'not_required'
-        && stageRank(doc.stage) <= stageRank(stage),
+// Показываем все документы проблемы, кроме тех, что по закону не нужны.
+const docsForStage = (docs) => normalizeDocs(docs).filter(
+    (doc) => doc.status !== 'not_required',
 );
 
 function BriefcaseIcon() {
@@ -97,7 +84,6 @@ export default function Problems() {
     const [checkedDocs, setCheckedDocs] = useState({});
     const [docScore, setDocScore] = useState(null);
     const [docScoreBusy, setDocScoreBusy] = useState(false);
-    const [stage, setStage] = useState('pre_trial');
     const slotsRef = useRef(null);
 
     useEffect(() => {
@@ -264,7 +250,7 @@ export default function Problems() {
         if (!categoryId) return;
         // Оцениваем только документы текущего этапа: судебные документы
         // не должны портить готовность на досудебном этапе.
-        const docs = docsForStage(analysisDocs, stage);
+        const docs = docsForStage(analysisDocs);
         const selected = docs
             .filter((doc) => checkedDocs[doc.name])
             .map((doc) => doc.name);
@@ -428,9 +414,9 @@ export default function Problems() {
             : analysis.category?.required_docs || [])
         : [];
     const requiredDocs = analysis ? normalizeDocs(analysis.category?.required_docs) : [];
-    const visibleDocs = docsForStage(analysisDocs, stage);
-    const baseDocs = docsForStage(documentGroups?.base, stage);
-    const specificDocs = docsForStage(documentGroups?.specific, stage);
+    const visibleDocs = docsForStage(analysisDocs);
+    const baseDocs = docsForStage(documentGroups?.base);
+    const specificDocs = docsForStage(documentGroups?.specific);
     const requiredDocsCount = visibleDocs.filter((doc) => doc.required).length;
     const successRate = Math.max(
         0,
@@ -692,31 +678,6 @@ export default function Problems() {
                                     <span className="docs-count">
                                         {requiredDocsCount} обяз. из {visibleDocs.length}
                                     </span>
-                                </div>
-
-                                <div className="stage-switch">
-                                    <span className="stage-switch-label">Этап дела:</span>
-                                    <div className="stage-options" role="group" aria-label="Этап дела">
-                                        {STAGES.map((item) => (
-                                            <button
-                                                key={item.key}
-                                                type="button"
-                                                className={`stage-option${
-                                                    stage === item.key ? ' is-active' : ''
-                                                }`}
-                                                aria-pressed={stage === item.key}
-                                                onClick={() => {
-                                                    setStage(item.key);
-                                                    setDocScore(null);
-                                                }}
-                                            >
-                                                {item.label}
-                                            </button>
-                                        ))}
-                                    </div>
-                                    <p className="field-hint">
-                                        Показаны документы текущего и пройденных этапов.
-                                    </p>
                                 </div>
 
                                 {documentGroups ? (
