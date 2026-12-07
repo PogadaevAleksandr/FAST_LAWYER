@@ -190,7 +190,7 @@ export default function Problems() {
         setSuccess('');
         setText('');
         setAmount('');
-        setStage('pre_trial');
+
     };
 
     const fetchLawyers = async (categoryId) => {
@@ -231,7 +231,6 @@ export default function Problems() {
         }));
         setCheckedDocs({});
         setDocScore(null);
-        setStage('pre_trial');
         setSelLawyer(null);
         setSelSlot(null);
         setSlots([]);
@@ -288,7 +287,6 @@ export default function Problems() {
             });
             setCheckedDocs({});
             setDocScore(null);
-            setStage('pre_trial');
             if (data?.category?.id) {
                 await fetchLawyers(data.category.id);
             } else {
