@@ -14,15 +14,49 @@ function PersonIcon() {
     );
 }
 
-const normalizeDocs = (docs) => (docs || []).map((doc) => (
-    typeof doc === 'string'
-        ? { name: doc, weight: 3, required: true }
-        : {
-            name: doc.name || doc.word || '',
-            weight: doc.weight ?? 3,
-            required: doc.required !== false,
-        }
-));
+const STAGES = [
+    { key: 'pre_trial', label: 'Досудебный этап' },
+    { key: 'trial', label: 'Судебный этап' },
+    { key: 'post_trial', label: 'После суда' },
+];
+
+const stageRank = (stage) => {
+    const index = STAGES.findIndex((item) => item.key === stage);
+    return index === -1 ? 0 : index;
+};
+
+const normalizeDocs = (docs) => (docs || []).map((doc) => {
+    if (typeof doc === 'string') {
+        return {
+            name: doc,
+            weight: 3,
+            required: true,
+            status: 'required',
+            stage: 'pre_trial',
+            is_common: false,
+            hint: '',
+        };
+    }
+    const status = ['required', 'optional', 'not_required'].includes(doc.status)
+        ? doc.status
+        : (doc.required === false ? 'optional' : 'required');
+    return {
+        name: doc.name || doc.word || '',
+        weight: doc.weight ?? 3,
+        required: status === 'required',
+        status,
+        stage: doc.stage || 'pre_trial',
+        is_common: Boolean(doc.is_common),
+        hint: doc.hint || '',
+    };
+});
+
+// Показываем документы текущего и всех пройденных этапов: на суде нужны
+// и досудебные документы. Документы со статусом not_required не нужны.
+const docsForStage = (docs, stage) => normalizeDocs(docs).filter(
+    (doc) => doc.status !== 'not_required'
+        && stageRank(doc.stage) <= stageRank(stage),
+);
 
 function BriefcaseIcon() {
     return (
@@ -63,6 +97,7 @@ export default function Problems() {
     const [checkedDocs, setCheckedDocs] = useState({});
     const [docScore, setDocScore] = useState(null);
     const [docScoreBusy, setDocScoreBusy] = useState(false);
+    const [stage, setStage] = useState('pre_trial');
     const slotsRef = useRef(null);
 
     useEffect(() => {
@@ -169,6 +204,7 @@ export default function Problems() {
         setSuccess('');
         setText('');
         setAmount('');
+        setStage('pre_trial');
     };
 
     const fetchLawyers = async (categoryId) => {
@@ -209,6 +245,7 @@ export default function Problems() {
         }));
         setCheckedDocs({});
         setDocScore(null);
+        setStage('pre_trial');
         setSelLawyer(null);
         setSelSlot(null);
         setSlots([]);
@@ -225,7 +262,9 @@ export default function Problems() {
     const handleScoreDocs = async () => {
         const categoryId = analysis?.category?.id;
         if (!categoryId) return;
-        const docs = normalizeDocs(analysis.category.required_docs);
+        // Оцениваем только документы текущего этапа: судебные документы
+        // не должны портить готовность на досудебном этапе.
+        const docs = docsForStage(analysisDocs, stage);
         const selected = docs
             .filter((doc) => checkedDocs[doc.name])
             .map((doc) => doc.name);
@@ -263,6 +302,7 @@ export default function Problems() {
             });
             setCheckedDocs({});
             setDocScore(null);
+            setStage('pre_trial');
             if (data?.category?.id) {
                 await fetchLawyers(data.category.id);
             } else {
@@ -380,14 +420,22 @@ export default function Problems() {
         }
     };
 
+    const problemType = analysis?.problem_type;
+    const documentGroups = analysis?.documents;
+    const analysisDocs = analysis
+        ? (documentGroups
+            ? [...(documentGroups.base || []), ...(documentGroups.specific || [])]
+            : analysis.category?.required_docs || [])
+        : [];
     const requiredDocs = analysis ? normalizeDocs(analysis.category?.required_docs) : [];
-    const requiredDocsCount = requiredDocs.filter((doc) => doc.required).length;
+    const visibleDocs = docsForStage(analysisDocs, stage);
+    const baseDocs = docsForStage(documentGroups?.base, stage);
+    const specificDocs = docsForStage(documentGroups?.specific, stage);
+    const requiredDocsCount = visibleDocs.filter((doc) => doc.required).length;
     const successRate = Math.max(
         0,
         Math.min(100, Math.round(Number(analysis?.success_rate) || 0)),
     );
-    const problemType = analysis?.problem_type;
-    const documentGroups = analysis?.documents;
 
     const renderDocList = (docs) => {
         const items = Array.isArray(docs) ? docs : [];
@@ -424,10 +472,18 @@ export default function Problems() {
                             </span>
                             <span
                                 className={`doc-tag ${
-                                    doc.required ? 'is-required' : 'is-optional'
+                                    doc.status === 'not_required'
+                                        ? 'is-not-required'
+                                        : doc.required
+                                            ? 'is-required'
+                                            : 'is-optional'
                                 }`}
                             >
-                                {doc.required ? 'обязательный' : 'по желанию'}
+                                {doc.status === 'not_required'
+                                    ? 'не требуется'
+                                    : doc.required
+                                        ? 'обязательный'
+                                        : 'по желанию'}
                             </span>
                             <span
                                 className="doc-weight"
@@ -627,17 +683,47 @@ export default function Problems() {
                                             платформа оценит готовность с учётом важности
                                             каждого документа.
                                         </p>
+                                        {analysis.category_note && (
+                                            <p className="alert alert-info">
+                                                {analysis.category_note}
+                                            </p>
+                                        )}
                                     </div>
                                     <span className="docs-count">
-                                        {requiredDocsCount} обяз. из {requiredDocs.length}
+                                        {requiredDocsCount} обяз. из {visibleDocs.length}
                                     </span>
+                                </div>
+
+                                <div className="stage-switch">
+                                    <span className="stage-switch-label">Этап дела:</span>
+                                    <div className="stage-options" role="group" aria-label="Этап дела">
+                                        {STAGES.map((item) => (
+                                            <button
+                                                key={item.key}
+                                                type="button"
+                                                className={`stage-option${
+                                                    stage === item.key ? ' is-active' : ''
+                                                }`}
+                                                aria-pressed={stage === item.key}
+                                                onClick={() => {
+                                                    setStage(item.key);
+                                                    setDocScore(null);
+                                                }}
+                                            >
+                                                {item.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className="field-hint">
+                                        Показаны документы текущего и пройденных этапов.
+                                    </p>
                                 </div>
 
                                 {documentGroups ? (
                                     <>
                                         <div className="doc-group">
                                             <h4>Базовый пакет документов</h4>
-                                            {renderDocList(documentGroups.base)}
+                                            {renderDocList(baseDocs)}
                                         </div>
                                         <div className="doc-group">
                                             <h4>
@@ -645,11 +731,11 @@ export default function Problems() {
                                                     ? `Документы по проблеме: ${problemType.title}`
                                                     : 'Документы по категории'}
                                             </h4>
-                                            {renderDocList(documentGroups.specific)}
+                                            {renderDocList(specificDocs)}
                                         </div>
                                     </>
                                 ) : (
-                                    renderDocList(requiredDocs)
+                                    renderDocList(visibleDocs)
                                 )}
 
                                 <button

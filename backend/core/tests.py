@@ -295,12 +295,12 @@ class MVPFlowTestCase(APITestCase):
         self.assertEqual(result['problem_type']['key'], 'dtp')
         self.assertTrue(result['documents']['base'])
         specific = [doc['name'] for doc in result['documents']['specific']]
-        self.assertIn('Схема ДТП', specific)
+        self.assertIn('Извещение о ДТП', specific)
         self.assertIsNone(result['documents']['note'])
         # Чек-лист для оценки собирается из обоих списков.
         checklist = [doc['name'] for doc in result['category']['required_docs']]
         self.assertIn('Паспорт', checklist)
-        self.assertIn('Схема ДТП', checklist)
+        self.assertIn('Извещение о ДТП', checklist)
 
     def test_analyze_without_problem_type_returns_general_and_note(self):
         """Если тип проблемы не определён — общий список категории и пометка."""
@@ -345,15 +345,17 @@ class MVPFlowTestCase(APITestCase):
             categories,
         )
 
-        self.assertEqual(result['problem_type']['key'], 'repair')
+        self.assertEqual(result['problem_type']['key'], 'service_quality')
         specific = [doc['name'] for doc in result['documents']['specific']]
-        self.assertTrue(any('Смета' in name for name in specific))
+        self.assertIn('Договор', specific)
+        self.assertIn('Фото/видео дефекта', specific)
         self.assertNotIn('Гарантийный талон', specific)
-        self.assertNotIn('Кассовый или товарный чек', specific)
+        self.assertNotIn('Чек', specific)
 
         # В чек-листе оценки тоже не должно быть товарных документов.
         checklist = [doc['name'] for doc in result['category']['required_docs']]
         self.assertNotIn('Гарантийный талон', checklist)
+        self.assertNotIn('Чек', checklist)
 
     def test_goods_defect_still_uses_goods_documents(self):
         """Товар с браком по-прежнему получает товарные документы."""
@@ -1001,6 +1003,82 @@ class CategoryScoringTestCase(APITestCase):
         self.assertEqual(result['missing'], ['Чек'])
         self.assertEqual(result['missing_required'], [])
         self.assertTrue(result['ready'])
+
+    def test_not_required_documents_are_excluded_from_scoring(self):
+        """Документ со статусом not_required не входит в знаменатель."""
+        from core.utils import score_documents
+
+        docs = [
+            {'name': 'Паспорт', 'weight': 5, 'status': 'required'},
+            {'name': 'Госпошлина', 'weight': 7, 'status': 'not_required'},
+            {'name': 'Доверенность', 'weight': 3, 'status': 'optional'},
+        ]
+        result = score_documents(docs, ['Паспорт', 'Доверенность'])
+
+        self.assertEqual(result['total_weight'], 8)
+        self.assertEqual(result['matched_weight'], 8)
+        self.assertEqual(result['score'], 100)
+        self.assertNotIn('Госпошлина', result['missing'])
+        self.assertTrue(result['ready'])
+
+    def test_trial_documents_have_trial_stage(self):
+        """Госпошлина и копии для суда относятся к судебному этапу."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 1,
+                'name': 'Семейное право',
+                'keywords': [],
+                'base_success_rate': 0.74,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('развод и раздел имущества', categories)
+        stages = {doc['name']: doc['stage'] for doc in result['documents']['base']}
+
+        self.assertEqual(stages['Документ об уплате госпошлины'], 'trial')
+        self.assertEqual(
+            stages['Подтверждение направления копий документов'], 'trial',
+        )
+        self.assertEqual(stages['Паспорт'], 'pre_trial')
+        self.assertEqual(result['documents']['base'][0]['is_common'], True)
+        self.assertTrue(result['category_note'])
+
+    def test_sync_problem_documents_fills_database(self):
+        """Команда синхронизации заполняет ProblemDocument, API берёт их из БД."""
+        from django.core.management import call_command
+        from core.models import ProblemDocument
+
+        Category.objects.create(
+            name='Трудовое право',
+            keywords=[{'word': 'увольнение', 'weight': 5}],
+            required_docs=[],
+        )
+        call_command('sync_problem_documents', verbosity=0)
+
+        self.assertTrue(ProblemDocument.objects.filter(category__isnull=True).exists())
+        self.assertTrue(ProblemDocument.objects.filter(problem_key='dismissal').exists())
+
+        response = self.client.post(
+            '/api/analyze/', {'text': 'меня незаконно уволили с работы'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        documents = response.data['documents']
+        self.assertTrue(documents['base'])
+        self.assertTrue(documents['specific'])
+        self.assertIn(
+            'Документ об уплате госпошлины',
+            [doc['name'] for doc in documents['base']],
+        )
+        self.assertEqual(
+            next(
+                doc for doc in documents['base']
+                if doc['name'] == 'Документ об уплате госпошлины'
+            )['status'],
+            'not_required',
+        )
 
     def test_score_documents_endpoint(self):
         category = Category.objects.create(

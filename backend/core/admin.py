@@ -6,7 +6,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import Category, Service, TimeSlot, Appointment, Review
+from .models import Category, Service, TimeSlot, Appointment, Review, ProblemDocument
 from .utils import document_entries, keyword_entries
 
 
@@ -346,3 +346,20 @@ class ReviewAdmin(admin.ModelAdmin):
 
     lawyer_link.short_description = 'Юрист'
     lawyer_link.admin_order_field = 'lawyer__username'
+
+@admin.register(ProblemDocument)
+class ProblemDocumentAdmin(admin.ModelAdmin):
+    """Справочник документов по типовым проблемам.
+
+    Базовый пакет хранится с пустыми категорией и ключом проблемы.
+    Специфичные документы привязаны к категории и типу проблемы.
+    """
+    list_display = (
+        'id', 'name', 'category', 'problem_key', 'status', 'stage',
+        'weight', 'order', 'is_common',
+    )
+    list_filter = ('status', 'stage', 'is_common', 'category')
+    search_fields = ('name', 'hint', 'problem_key')
+    list_editable = ('status', 'stage', 'weight', 'order')
+    ordering = ('category', 'problem_key', 'order', 'id')
+    list_select_related = ('category',)

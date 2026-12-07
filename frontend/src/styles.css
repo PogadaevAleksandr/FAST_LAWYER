@@ -1120,6 +1120,52 @@ a.btn { display: inline-block; text-decoration: none; text-align: center; }
 
 .doc-tag.is-required { background: #eef4ff; color: #1e4f8f; }
 .doc-tag.is-optional { background: #f1f5f9; color: #64748b; }
+.doc-tag.is-not-required { background: #fef3c7; color: #92400e; }
+
+/* --- ЭТАПЫ ДЕЛА --- */
+.stage-switch {
+  margin: 14px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid #e3edf8;
+  border-radius: 12px;
+  background: #f4f9ff;
+}
+
+.stage-switch-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--blue-dark);
+}
+
+.stage-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stage-option {
+  border: 1px solid #cfe0f5;
+  background: #ffffff;
+  color: #1e4f8f;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.stage-option:hover { background: #e8f1fd; }
+
+.stage-option.is-active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #ffffff;
+}
+
+.stage-switch .field-hint { display: block; margin-top: 8px; }
 
 .doc-weight {
   flex: 0 0 auto;

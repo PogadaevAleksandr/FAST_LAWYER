@@ -113,10 +113,11 @@ def keyword_entries(kw):
 
 
 def document_entries(docs):
-    """Чек-лист документов с весами и признаком обязательности.
+    """Чек-лист документов с весами, статусом и этапом.
 
     Поддерживает старый формат (список строк) и новый из админки:
-    [{'name': 'Паспорт', 'weight': 5, 'required': True}, ...].
+    [{'name': 'Паспорт', 'weight': 5, 'status': 'required',
+      'stage': 'pre_trial'}, ...].
     """
     if isinstance(docs, str):
         items = [part for part in docs.split(',') if part.strip()]
@@ -131,16 +132,25 @@ def document_entries(docs):
                 weight = int(item.get('weight', SCORE_KEYWORD))
             except (TypeError, ValueError):
                 weight = SCORE_KEYWORD
-            required = bool(item.get('required', True))
+            status = item.get('status')
+            if status not in ('required', 'optional', 'not_required'):
+                status = 'required' if item.get('required', True) else 'optional'
+            stage = item.get('stage') or 'pre_trial'
+            hint = item.get('hint', '')
         else:
             name = str(item).strip()
             weight = SCORE_KEYWORD
-            required = True
+            status = 'required'
+            stage = 'pre_trial'
+            hint = ''
         if name:
             result.append({
                 'name': name,
                 'weight': max(1, min(10, weight)),
-                'required': required,
+                'required': status == 'required',
+                'status': status,
+                'stage': stage,
+                'hint': hint,
             })
     return result
 
@@ -148,22 +158,29 @@ def document_entries(docs):
 def score_documents(docs, provided):
     """Оценивает готовность документов по весам.
 
-    Возвращает процент готовности (взвешенный), список недостающих
-    и отдельно — недостающие обязательные документы.
+    Документы со статусом ``not_required`` не входят в знаменатель и не
+    считаются недостающими: они просто не нужны в этой ситуации.
+    Обязательные (``required``) документы блокируют готовность, а
+    желательные (``optional``) только влияют на процент.
     """
     entries = document_entries(docs)
     provided_norm = {normalize_text(name) for name in (provided or []) if name}
-    total_weight = sum(item['weight'] for item in entries)
+    total_weight = sum(
+        item['weight'] for item in entries if item['status'] != 'not_required'
+    )
     got_weight = 0
     details, missing, missing_required = [], [], []
 
     for item in entries:
         is_provided = normalize_text(item['name']) in provided_norm
+        if item['status'] == 'not_required':
+            details.append({**item, 'provided': is_provided})
+            continue
         if is_provided:
             got_weight += item['weight']
         else:
             missing.append(item['name'])
-            if item['required']:
+            if item['status'] == 'required':
                 missing_required.append(item['name'])
         details.append({**item, 'provided': is_provided})
 

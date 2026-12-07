@@ -11,7 +11,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import Appointment, Category, Review, Service, TimeSlot
+from .models import (
+    Appointment, Category, ProblemDocument, Review, Service, TimeSlot,
+)
+from .problem_docs import STATUS_OVERRIDES, _category_key
 from .permissions import IsAdminOrReadOnly, IsApprovedLawyer, IsSlotOwnerOrAdmin
 from .serializers import (
     AppointmentSerializer,
@@ -661,6 +664,74 @@ class LawyerDetailView(APIView):
         })
 
 
+def _document_payload(doc):
+    return {
+        'name': doc.name,
+        'weight': doc.weight,
+        'required': doc.status == 'required',
+        'status': doc.status,
+        'stage': doc.stage,
+        'is_common': doc.is_common,
+        'hint': doc.hint,
+    }
+
+
+def _apply_db_documents(result):
+    """Подменяет документы из кода на сохранённые в ProblemDocument.
+
+    Если таблица ещё не заполнена (sync не запускался), результат из
+    problem_docs остаётся как есть — приложение продолжает работать.
+    """
+    category = result.get('category')
+    if not category or not category.get('id'):
+        return
+    base_rows = list(
+        ProblemDocument.objects.filter(category__isnull=True)
+        .order_by('order', 'id')
+    )
+    if not base_rows:
+        return
+
+    documents = result.get('documents') or {}
+    specific = documents.get('specific') or []
+    problem = result.get('problem_type')
+    if problem:
+        rows = list(
+            ProblemDocument.objects.filter(
+                category_id=category['id'], problem_key=problem['key'])
+            .order_by('order', 'id')
+        )
+        if rows:
+            specific = [_document_payload(row) for row in rows]
+
+    base = [_document_payload(row) for row in base_rows]
+    # Базовый пакет хранится без категории, но статус отдельных документов
+    # зависит от категории (например, госпошлина в трудовых спорах).
+    overrides = STATUS_OVERRIDES.get(_category_key(category.get('name')) or '', {})
+    for doc in base:
+        status = overrides.get(doc['name'])
+        if status:
+            doc['status'] = status
+            doc['required'] = status == 'required'
+    result['documents'] = {
+        'base': base,
+        'specific': specific,
+        'note': documents.get('note'),
+    }
+    result['category']['required_docs'] = [
+        {
+            'name': item['name'],
+            'weight': item.get('weight', 5),
+            'required': item.get('status', 'required') == 'required',
+            'status': item.get('status', 'required'),
+            'stage': item.get('stage', 'pre_trial'),
+            'is_common': bool(item.get('is_common')),
+            'hint': item.get('hint', ''),
+        }
+        for item in base + specific
+    ]
+
+
 class AnalyzeProblemView(APIView):
     """Бесплатный разбор проблемы: категория права + чек-лист документов."""
     permission_classes = [AllowAny]
@@ -677,6 +748,7 @@ class AnalyzeProblemView(APIView):
             'id', 'name', 'keywords', 'base_success_rate', 'required_docs'
         ))
         result = analyze_problem(text, categories)
+        _apply_db_documents(result)
 
         if not result.get('category') and not result.get('need_amount'):
             result['category'] = {'id': None, 'name': 'Не определена', 'required_docs': []}

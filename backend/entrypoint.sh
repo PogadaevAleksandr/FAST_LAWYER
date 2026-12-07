@@ -41,6 +41,9 @@ if [ "${SEED_DEMO:-false}" = "true" ]; then
     python manage.py seed_demo || true
 fi
 
+# Справочник документов по типовым проблемам (таблица ProblemDocument).
+python manage.py sync_problem_documents || true
+
 exec gunicorn config.wsgi:application \
     --bind 0.0.0.0:8000 \
     --workers "${GUNICORN_WORKERS:-3}" \

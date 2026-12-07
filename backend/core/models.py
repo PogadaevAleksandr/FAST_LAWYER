@@ -144,3 +144,69 @@ class Review(models.Model):
 
     def __str__(self):
         return f"Отзыв #{self.id}: {self.rating}★ от {self.client.username} к {self.lawyer.username}"
+
+
+class ProblemDocument(models.Model):
+    """Документ по конкретному типу проблемы.
+
+    Базовый пакет хранится с пустыми category и problem_key.
+    Специфичные документы привязаны к категории и ключу проблемы.
+
+    status:
+      - required     — обязателен, входит в знаменатель скоринга;
+      - optional     — желателен, входит в знаменатель, но не блокирует готовность;
+      - not_required — не нужен для этой ситуации, исключается из скоринга.
+
+    stage:
+      - pre_trial  — досудебный этап (претензия, сбор документов);
+      - trial      — судебный этап (иск, госпошлина, копии для суда);
+      - post_trial — после суда (исполнительное производство).
+    """
+
+    STATUS_CHOICES = [
+        ('required', 'Обязательный'),
+        ('optional', 'Желательный'),
+        ('not_required', 'Не требуется'),
+    ]
+    STAGE_CHOICES = [
+        ('pre_trial', 'Досудебный'),
+        ('trial', 'Судебный'),
+        ('post_trial', 'После суда'),
+    ]
+
+    category = models.ForeignKey(
+        Category, on_delete=models.CASCADE, null=True, blank=True,
+        related_name='problem_documents',
+        verbose_name='Категория',
+    )
+    problem_key = models.CharField(
+        max_length=50, blank=True, default='',
+        verbose_name='Ключ типа проблемы',
+        help_text='Пусто — базовый пакет документов.',
+    )
+    name = models.CharField(max_length=255, verbose_name='Документ')
+    hint = models.CharField(max_length=255, blank=True, default='',
+                            verbose_name='Подсказка')
+    status = models.CharField(
+        max_length=20, choices=STATUS_CHOICES, default='required',
+        verbose_name='Статус документа',
+    )
+    stage = models.CharField(
+        max_length=20, choices=STAGE_CHOICES, default='pre_trial',
+        verbose_name='Этап',
+    )
+    is_common = models.BooleanField(
+        default=False, verbose_name='Общий документ',
+        help_text='Нужен для всех категорий.',
+    )
+    weight = models.PositiveSmallIntegerField(default=5, verbose_name='Вес')
+    order = models.PositiveSmallIntegerField(default=0, verbose_name='Порядок')
+
+    class Meta:
+        ordering = ['order', 'id']
+        unique_together = ('category', 'problem_key', 'name')
+        verbose_name = 'Документ проблемы'
+        verbose_name_plural = 'Документы проблем'
+
+    def __str__(self):
+        return self.name
