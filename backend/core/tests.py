@@ -376,6 +376,67 @@ class MVPFlowTestCase(APITestCase):
         specific = [doc['name'] for doc in result['documents']['specific']]
         self.assertIn('Гарантийный талон', specific)
 
+    def test_marketplace_defect_gets_its_own_documents(self):
+        """Брак с маркетплейса — отдельный пакет документов с этапами."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 16,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem(
+            'купил на маркетплейсе бракованный товар, продавец не отвечает',
+            categories,
+        )
+
+        self.assertEqual(result['problem_type']['key'], 'marketplace_defect')
+        docs = {
+            doc['name']: doc
+            for doc in result['documents']['specific']
+        }
+        self.assertEqual(
+            docs['Чек/выписка банка/скрин заказа']['stage'], 'pre_trial',
+        )
+        self.assertEqual(docs['Претензия (текст + подтверждение направления)']
+                         ['status'], 'required')
+        self.assertEqual(docs['Заключение экспертизы']['stage'], 'trial')
+        self.assertEqual(docs['Заключение экспертизы']['status'], 'optional')
+        self.assertEqual(
+            docs['Расчёт требований (сумма возврата/неустойки)']['stage'],
+            'trial',
+        )
+        # Паспорт приходит из общего пакета и помечен is_common.
+        passport = next(
+            doc for doc in result['documents']['base']
+            if doc['name'] == 'Паспорт'
+        )
+        self.assertTrue(passport['is_common'])
+
+    def test_marketplace_without_defect_is_not_a_defect_case(self):
+        """Проблема с доставкой на маркетплейсе не становится спором о браке."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 16,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem(
+            'проблемы с онлайн-заказом на маркетплейсе, не привезли посылку',
+            categories,
+        )
+
+        self.assertNotEqual(result['problem_type']['key'], 'marketplace_defect')
+
     def test_unknown_problem_gets_general_category(self):
         """Без совпадений возвращается общая категория, если она есть в базе."""
         from core.utils import analyze_problem
