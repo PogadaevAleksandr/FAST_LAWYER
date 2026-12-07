@@ -721,10 +721,12 @@ export default function Problems() {
 
                                 {documentGroups ? (
                                     <>
-                                        <div className="doc-group">
-                                            <h4>Базовый пакет документов</h4>
-                                            {renderDocList(baseDocs)}
-                                        </div>
+                                        {baseDocs.length > 0 && (
+                                            <div className="doc-group">
+                                                <h4>Базовый пакет документов</h4>
+                                                {renderDocList(baseDocs)}
+                                            </div>
+                                        )}
                                         <div className="doc-group">
                                             <h4>
                                                 {problemType

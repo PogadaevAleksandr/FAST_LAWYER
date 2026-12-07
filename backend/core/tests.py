@@ -293,11 +293,11 @@ class MVPFlowTestCase(APITestCase):
         result = analyze_problem('попал в ДТП на машине', categories)
 
         self.assertEqual(result['problem_type']['key'], 'dtp')
-        self.assertTrue(result['documents']['base'])
+        self.assertEqual(result['documents']['base'], [])
         specific = [doc['name'] for doc in result['documents']['specific']]
         self.assertIn('Извещение о ДТП', specific)
         self.assertIsNone(result['documents']['note'])
-        # Чек-лист для оценки собирается из обоих списков.
+        # В чек-лист попадают документы по проблеме, включая паспорт.
         checklist = [doc['name'] for doc in result['category']['required_docs']]
         self.assertIn('Паспорт', checklist)
         self.assertIn('Извещение о ДТП', checklist)
@@ -468,12 +468,14 @@ class MVPFlowTestCase(APITestCase):
             docs['Расчёт требований (сумма возврата/неустойки)']['stage'],
             'trial',
         )
-        # Паспорт приходит из общего пакета и помечен is_common.
+        self.assertEqual(result['documents']['base'], [])
+        # Паспорт включён в документы самой проблемы.
         passport = next(
-            doc for doc in result['documents']['base']
+            doc for doc in result['documents']['specific']
             if doc['name'] == 'Паспорт'
         )
         self.assertTrue(passport['is_common'])
+        self.assertEqual(passport['stage'], 'pre_trial')
 
     def test_marketplace_without_defect_is_not_a_defect_case(self):
         """Проблема с доставкой на маркетплейсе не становится спором о браке."""
@@ -1140,8 +1142,8 @@ class CategoryScoringTestCase(APITestCase):
         self.assertNotIn('Госпошлина', result['missing'])
         self.assertTrue(result['ready'])
 
-    def test_trial_documents_have_trial_stage(self):
-        """Госпошлина и копии для суда относятся к судебному этапу."""
+    def test_only_problem_documents_are_returned(self):
+        """Базовый пакет отключён: остаются только документы по проблеме."""
         from core.utils import analyze_problem
 
         categories = [
@@ -1154,14 +1156,9 @@ class CategoryScoringTestCase(APITestCase):
             },
         ]
         result = analyze_problem('развод и раздел имущества', categories)
-        stages = {doc['name']: doc['stage'] for doc in result['documents']['base']}
 
-        self.assertEqual(stages['Документ об уплате госпошлины'], 'trial')
-        self.assertEqual(
-            stages['Подтверждение направления копий документов'], 'trial',
-        )
-        self.assertEqual(stages['Паспорт'], 'pre_trial')
-        self.assertEqual(result['documents']['base'][0]['is_common'], True)
+        self.assertEqual(result['documents']['base'], [])
+        self.assertTrue(result['documents']['specific'])
         self.assertTrue(result['category_note'])
 
     def test_sync_problem_documents_fills_database(self):
@@ -1176,7 +1173,7 @@ class CategoryScoringTestCase(APITestCase):
         )
         call_command('sync_problem_documents', verbosity=0)
 
-        self.assertTrue(ProblemDocument.objects.filter(category__isnull=True).exists())
+        self.assertFalse(ProblemDocument.objects.filter(category__isnull=True).exists())
         self.assertTrue(ProblemDocument.objects.filter(problem_key='dismissal').exists())
 
         response = self.client.post(
@@ -1185,19 +1182,11 @@ class CategoryScoringTestCase(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         documents = response.data['documents']
-        self.assertTrue(documents['base'])
-        self.assertTrue(documents['specific'])
-        self.assertIn(
-            'Документ об уплате госпошлины',
-            [doc['name'] for doc in documents['base']],
-        )
-        self.assertEqual(
-            next(
-                doc for doc in documents['base']
-                if doc['name'] == 'Документ об уплате госпошлины'
-            )['status'],
-            'not_required',
-        )
+        self.assertEqual(documents['base'], [])
+        names = [doc['name'] for doc in documents['specific']]
+        self.assertIn('Паспорт', names)
+        self.assertIn('Трудовой договор', names)
+        self.assertNotIn('Документ об уплате госпошлины', names)
 
     def test_score_documents_endpoint(self):
         category = Category.objects.create(

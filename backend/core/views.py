@@ -689,8 +689,6 @@ def _apply_db_documents(result):
         ProblemDocument.objects.filter(category__isnull=True)
         .order_by('order', 'id')
     )
-    if not base_rows:
-        return
 
     documents = result.get('documents') or {}
     specific = documents.get('specific') or []

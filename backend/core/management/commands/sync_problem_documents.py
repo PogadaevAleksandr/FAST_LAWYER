@@ -13,6 +13,7 @@ from core.problem_docs import (
     PROBLEM_TYPES,
     _apply_overrides,
     _category_key,
+    add_passport,
 )
 
 
@@ -45,7 +46,9 @@ class Command(BaseCommand):
             if key not in PROBLEM_TYPES:
                 continue
             for problem in PROBLEM_TYPES[key]:
-                docs = _apply_overrides(problem['docs'], category.name)
+                docs = add_passport(
+                    _apply_overrides(problem['docs'], category.name)
+                )
                 for order, doc in enumerate(docs):
                     ProblemDocument.objects.create(
                         category=category,

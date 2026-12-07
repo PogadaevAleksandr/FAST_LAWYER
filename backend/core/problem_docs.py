@@ -64,22 +64,25 @@ def _doc(name, weight=5, status='required', stage='pre_trial', hint=None,
     return item
 
 
-# Общий пакет. Паспорт помечен is_common=True — он нужен всегда.
-BASE_DOCUMENTS = [
-    _doc('Паспорт', weight=1, status='required', stage='pre_trial',
-         hint='Основной документ, удостоверяющий личность.', is_common=True),
-    _doc('Доверенность представителя', weight=3, status='optional',
-         stage='pre_trial',
-         hint='Нужна, если действуете через юриста или представителя.'),
-    _doc('Документ об уплате госпошлины', weight=3, status='required',
-         stage='trial', hint='Требуется при обращении в суд.'),
-    _doc('Подтверждение направления копий документов', weight=3,
-         status='required', stage='trial',
-         hint='Квитанция или опись при обращении в суд.'),
-    _doc('Документы о досудебном порядке', weight=3, status='required',
-         stage='pre_trial',
-         hint='Претензия и ответ либо уведомление о вручении.'),
-]
+# Общий базовый пакет отключён: в проекте показываем только документы,
+# привязанные к конкретной проблеме. Список оставлен пустым, чтобы
+# скоринг и API не добавляли лишние документы.
+BASE_DOCUMENTS = []
+
+# Паспорт не выносим в отдельный базовый блок, а включаем в документы
+# каждой проблемы — он нужен для идентификации заявителя.
+PASSPORT_DOCUMENT = _doc(
+    'Паспорт', weight=1, status='required', stage='pre_trial',
+    hint='Основной документ, удостоверяющий личность.', is_common=True,
+)
+
+
+def add_passport(docs):
+    """Добавляет паспорт в список документов проблемы, если его там нет."""
+    for item in docs:
+        if 'паспорт' in _norm(item.get('name', '')):
+            return list(docs)
+    return [dict(PASSPORT_DOCUMENT), *docs]
 
 # Документы, которые по закону не нужны в конкретной категории.
 STATUS_OVERRIDES = {
@@ -720,7 +723,7 @@ def enrich_analysis(result, text):
     general = _general_documents(category)
 
     if problem:
-        specific = _apply_overrides(problem['docs'], category_name)
+        specific = add_passport(_apply_overrides(problem['docs'], category_name))
         note = None
     else:
         specific = general
