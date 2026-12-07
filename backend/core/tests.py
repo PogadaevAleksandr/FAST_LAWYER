@@ -302,6 +302,31 @@ class MVPFlowTestCase(APITestCase):
         self.assertIn('Паспорт', checklist)
         self.assertIn('Извещение о ДТП', checklist)
 
+    def test_apartment_dispute_gets_property_documents(self):
+        """Для спора о квартире нужны ЕГРН и правоустанавливающий документ."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 1,
+                'name': 'Семейное право',
+                'keywords': [],
+                'base_success_rate': 0.74,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem(
+            'раздел квартиры после развода, есть дети', categories,
+        )
+
+        self.assertEqual(result['problem_type']['key'], 'property')
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertIn('Паспорт', specific)
+        self.assertIn('Свидетельство о браке или о расторжении брака', specific)
+        self.assertIn('Свидетельства о рождении детей', specific)
+        self.assertIn('Выписка ЕГРН на квартиру', specific)
+        self.assertIn('Правоустанавливающий документ на квартиру', specific)
+
     def test_analyze_without_problem_type_returns_general_and_note(self):
         """Если тип проблемы не определён — общий список категории и пометка."""
         from core.utils import analyze_problem
