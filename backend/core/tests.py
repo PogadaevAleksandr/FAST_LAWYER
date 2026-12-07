@@ -357,6 +357,36 @@ class MVPFlowTestCase(APITestCase):
         self.assertNotIn('Гарантийный талон', checklist)
         self.assertNotIn('Чек', checklist)
 
+    def test_misspelled_poor_repair_is_consumer_protection(self):
+        """Опечатка в «некачественный» не должна уводить ремонт в жилищное право."""
+        from core.utils import analyze_problem
+
+        categories = [
+            {
+                'id': 4,
+                'name': 'Защита прав потребителей',
+                'keywords': [],
+                'base_success_rate': 0.79,
+                'required_docs': [],
+            },
+            {
+                'id': 3,
+                'name': 'Жилищное право',
+                'keywords': [],
+                'base_success_rate': 0.6,
+                'required_docs': [],
+            },
+        ]
+        result = analyze_problem('сделали некачесвенны ремонт', categories)
+
+        self.assertEqual(result['category']['id'], 4)
+        self.assertEqual(result['problem_type']['key'], 'service_quality')
+        specific = [doc['name'] for doc in result['documents']['specific']]
+        self.assertIn('Договор', specific)
+        self.assertIn('Фото/видео дефекта', specific)
+        self.assertNotIn('Гарантийный талон', specific)
+        self.assertNotIn('Акт о заливе', specific)
+
     def test_goods_defect_still_uses_goods_documents(self):
         """Товар с браком по-прежнему получает товарные документы."""
         from core.utils import analyze_problem
